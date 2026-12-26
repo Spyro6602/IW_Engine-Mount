@@ -3,15 +3,37 @@ using Sandbox.Animation;
 
 namespace ModernWarfare;
 
+/// <summary>What sort of thing a gun is.</summary>
+enum GunSort { None, Guns, Attachments, Launchers, Grenades, Knives }
+
 /// <summary>A gun from the game: what it's made of, and the resources that come from it.</summary>
-sealed class GunKind
+sealed partial class GunKind
 {
 	/// <summary>Launchers that only the campaign has, with names in case the game's texts have none.</summary>
-	static Dictionary<string, string> GuestNames => new() { ["at4"] = "AT4", ["javelin"] = "FGM-148 Javelin", ["stinger"] = "FIM-92 Stinger" };
+	static Dictionary<string, string> GuestNames => new()
+	{
+		["at4"] = "AT4",
+		["javelin"] = "FGM-148 Javelin",
+		["stinger"] = "FIM-92 Stinger",
+		["m14_scoped_woodland"] = "M21 Woodland",
+		["m14_scoped_silencer_woodland"] = "M21 Ghillie",
+		["m4m203_silencer_reflex"] = "M4 SOPMOD",
+		["m203_m4_silencer_reflex"] = "M203"
+	};
 	/// <summary>What the ends of the names stand for.</summary>
 	static Dictionary<string, string> Extras => new() { ["acog"] = "ACOG Scope", ["reflex"] = "Red Dot Sight", ["silencer"] = "Silencer", ["gl"] = "Grenade Launcher", ["grip"] = "Grip" };
 	const string TracerMaterial = "gfx_tracer", Multiplayer = "_mp";
 	const int BulletType = 0, ProjectileType = 2, GrenadeClass = 5, RocketClass = 6, AltInventory = 3;
+	/// <summary>Versions of a gun with a look of their own, and the gun they are made of.</summary>
+	static Dictionary<string, string> Variants => new()
+	{
+		["m14_scoped_woodland"] = "m21_mp",
+		["m14_scoped_silencer_woodland"] = "m21_mp",
+		["m4m203_silencer_reflex"] = "m4_mp"
+	};
+	/// <summary>The gun that this is a special version of, or null.</summary>
+	public static string BaseOf( string name ) => name is null ? null : Variants.GetValueOrDefault( name );
+	public static string[] VariantsOf( string name ) => Variants.Where( x => x.Value == name ).Select( x => x.Key ).ToArray();
 	/// <summary>First-person arms, whose bones all guns are held by.</summary>
 	public const string Arms = "viewmodel_base_viewhands";
 	/// <summary>What the knife is called here when it's by itself.</summary>
@@ -23,7 +45,7 @@ sealed class GunKind
 	public ZoneWeapon Weapon { get; private init; }
 	public string Id => Weapon.Name;
 	public string Title { get; private init; }
-	public GunShelfKind Shelf { get; private init; }
+	public GunSort Sort { get; private init; }
 	public Dictionary<GunAction, GunClip> Clips { get; private init; }
 	/// <summary>Where the arms and gun go to look down the sights. It starts from where they are held at the hip.</summary>
 	public Transform[] AimPath { get; private set; } = [];
@@ -49,7 +71,7 @@ sealed class GunKind
 	/// <summary>How many shots each pull of the trigger is good for, or 0 when it goes on.</summary>
 	public int Burst => Weapon.FireType is >= 2 and <= 4 ? Weapon.FireType : Weapon.FireType == 1 ? 1 : 0;
 	/// <summary>It under its barrel, or null.</summary>
-	public string Other => Shelf == GunShelfKind.Attachments ? Weapon.Other : null;
+	public string Other => Sort == GunSort.Attachments || Sort != GunSort.None && IsGuest( Weapon ) ? Weapon.Other : null;
 	/// <summary>Which row of the game's effects its hits have.</summary>
 	public int HitRow => Weapon.Impact switch { 1 => Ground.Small, 3 => Ground.Piercing, 4 => Ground.Pellets, _ => Ground.Large };
 
@@ -100,8 +122,8 @@ sealed class GunKind
 			if ( !clips.ContainsKey( GunAction.Idle ) || !clips.ContainsKey( GunAction.Fire ) ) continue;
 			bool under = weapon.Inventory == AltInventory;
 			var plain = weapon.Name.EndsWith( Multiplayer ) ? weapon.Name[..^Multiplayer.Length] : weapon.Name;
-			var extra = Extras.GetValueOrDefault( plain.Split( '_' )[^1] );
-			var title = weapon.Name == Placeholder ? "Default Weapon" : parts.Texts.GetValueOrDefault( weapon.Title ?? "" )?.Trim() is { Length: > 0 } text ? text : GuestNames.GetValueOrDefault( weapon.Name ) ?? plain.ToUpperInvariant();
+			var extra = IsGuest( weapon ) ? null : Extras.GetValueOrDefault( plain.Split( '_' )[^1] );
+			var title = weapon.Name == Placeholder ? "Default Weapon" : GuestNames.GetValueOrDefault( weapon.Name ) ?? (parts.Texts.GetValueOrDefault( weapon.Title ?? "" )?.Trim() is { Length: > 0 } text ? text : null) ?? plain.ToUpperInvariant();
 			if ( extra is not null && !under ) title = $"{title} {extra}";
 			var skeleton = new GunSkeleton().Add( weapon.WorldModel, world.Model.Bones, null );
 			var viewParts = new Dictionary<string, (string, ZoneModel)>( StringComparer.OrdinalIgnoreCase ) { [Arms] = arms, [weapon.ViewModel] = view };
@@ -127,7 +149,7 @@ sealed class GunKind
 				Clips = clips,
 				_aim = GunClip.FindAim( weapon, parts ),
 				Tracer = weapon.Type == BulletType ? tracer : null,
-				Shelf = under ? GunShelfKind.None : weapon.IsGrenade ? GunShelfKind.Grenades : weapon.Type == ProjectileType ? GunShelfKind.Launchers : extra is null ? GunShelfKind.Guns : GunShelfKind.Attachments,
+				Sort = under ? GunSort.None : weapon.IsGrenade ? GunSort.Grenades : weapon.Type == ProjectileType ? GunSort.Launchers : extra is null ? GunSort.Guns : GunSort.Attachments,
 				_view = held,
 				_viewParts = viewParts,
 				_blade = blade,
@@ -137,6 +159,7 @@ sealed class GunKind
 				WorldMuzzle = skeleton.PlaceOf( "tag_flash" )
 			} );
 		}
+		found.AddRange( MixAll( parts, found.ToArray() ) );
 		if ( MakeKnife( host, parts, found, arms ) is { } single ) found.Add( single );
 		return found.ToArray();
 	}
@@ -153,7 +176,7 @@ sealed class GunKind
 		{
 			_host = host,
 			Title = "Knife",
-			Shelf = GunShelfKind.Knives,
+			Sort = GunSort.Knives,
 			Clips = clips,
 			_viewParts = of._viewParts,
 			_view = of._blade,
@@ -214,13 +237,20 @@ sealed class GunKind
 		if ( Weapon.Icon is not null ) context.Add( ResourceType.Texture, Path( "icon" ), new ImageLoader( Weapon.Icon ) );
 		if ( IsKnife )
 		{
-			context.Add( ResourceType.PrefabFile, PrefabPath, new GunPrefab( this ) );
+			AddPrefab( context );
 			return;
 		}
 		context.Add( ResourceType.GameResource, $"{Path( "ammo" )}.ammo", new AmmoLoader( this ) );
 		if ( Weapon.Scope is not null ) context.Add( ResourceType.Texture, Path( "scope" ), new ImageLoader( Weapon.Scope ) );
-		// The spawn menu shows those of the shelves. This one is for saved games
-		if ( Shelf != GunShelfKind.None ) context.Add( ResourceType.PrefabFile, PrefabPath, new GunPrefab( this ) );
+		if ( Sort != GunSort.None ) AddPrefab( context );
+	}
+
+	/// <summary>Sandbox lists everything with this tag on the game's page of its weapons. Attachments and special versions are in the gun menu.</summary>
+	void AddPrefab( MountContext context )
+	{
+		var prefab = new GunPrefab( this );
+		if ( Sort != GunSort.Attachments && BaseOf( Id ) is null ) prefab.Tags.Add( "weapon" );
+		context.Add( ResourceType.PrefabFile, PrefabPath, prefab );
 	}
 
 	/// <summary>Load everything that the first-person view needs without holding up the game.</summary>
@@ -248,7 +278,7 @@ sealed class GunKind
 		return await Model.LoadAsync( WorldModelPathOf( camo ) );
 	}
 
-	ModelPiece[] ReadWorld( int camo ) => _camos.GetValueOrDefault( camo ).World is { } other ? ModelPiece.Read( _host.GetZone( other.Zone ), other.Model ) : _worldPieces;
+	ModelPiece[] ReadWorld( int camo ) => [.. _camos.GetValueOrDefault( camo ).World is { } other ? ModelPiece.Read( _host.GetZone( other.Zone ), other.Model ) : _worldPieces, .. _worldGrafts];
 
 	(ZoneBone[], ModelPiece[]) ReadPart( string name )
 	{
@@ -259,7 +289,12 @@ sealed class GunKind
 	ModelPiece[] ReadView( int camo )
 	{
 		// What another colour is made of is the same but for the materials
-		(ZoneBone[], ModelPiece[]) part( string name ) => name == Arms ? (_viewParts[name].Model.Bones, []) : name == Weapon.ViewModel && HasCamo( camo ) ? (_camos[camo].View.Model.Bones, ModelPiece.Read( _host.GetZone( _camos[camo].View.Zone ), _camos[camo].View.Model )) : ReadPart( name );
+		(ZoneBone[], ModelPiece[]) plain( string name ) => name == Arms ? (_viewParts[name].Model.Bones, []) : name == Weapon.ViewModel && HasCamo( camo ) ? (_camos[camo].View.Model.Bones, ModelPiece.Read( _host.GetZone( _camos[camo].View.Zone ), _camos[camo].View.Model )) : ReadPart( name );
+		(ZoneBone[], ModelPiece[]) part( string name )
+		{
+			var (bones, pieces) = plain( name );
+			return name == Weapon.ViewModel && _grafts.Length > 0 ? (bones, [.. pieces.Where( x => !_losesIron || !IsIron( x.Material ) ), .. _grafts.SelectMany( x => x.Take( _host, bones ) )]) : (bones, pieces);
+		}
 		lock ( _lock )
 		{
 			if ( _viewPieces is { } known && _piecesCamo == camo ) return known;

@@ -6,8 +6,14 @@ public sealed partial class Gun
 	/// <summary>What everyone has seen of it so far.</summary>
 	string _shownName;
 
-	/// <summary>Its name without attachments, and the one that's on it.</summary>
-	internal (string Gun, string Extra) Parts => Kit.Split( GunName );
+	/// <summary>Its name without attachments, and all that is on it.</summary>
+	internal (string Gun, string Extra) Parts => Kit.Split( GunKind.BaseOf( GunName ) ?? GunName );
+	/// <summary>The special version that it is, or null. Those have attachments and colours of their own.</summary>
+	internal string Variant => GunKind.BaseOf( GunName ) is null ? null : GunName;
+	/// <summary>The gun without anything on it.</summary>
+	internal string PlainName => GunKind.BaseOf( GunName ) ?? (base.Kind is { } kind && GunKind.IsGuest( kind.Weapon ) ? GunName : Kit.FullName( Parts.Gun, Kit.None ));
+	/// <summary>What it was before it became a special version.</summary>
+	(string Name, int Camo) _before;
 
 	/// <summary>Ask the host for another attachment and other colours.</summary>
 	internal void Fit( string extra, int camo )
@@ -21,9 +27,32 @@ public sealed partial class Gun
 	void Refit( string extra, int camo )
 	{
 		// The class decides in a match
-		if ( Match.HasKeys ) return;
+		if ( Match.HasKeys || Variant is not null ) return;
 		var (gun, now) = Parts;
-		TurnInto( extra != now && Kit.ExtrasOf( gun ).Contains( extra ) ? Kit.FullName( gun, extra ) : GunName, camo );
+		TurnInto( extra != now && Mount?.GetGun( Kit.FullName( gun, Kit.Join( Kit.ExtraList( extra ) ) ) ) is { } kind ? kind.Id : GunName, camo );
+	}
+
+	/// <summary>Ask the host for a special version, or for the usual one when it's that already.</summary>
+	internal void Swap( string variant )
+	{
+		if ( IsKnifing || _shotsLeft > 0 ) return;
+		if ( IsReloading ) CancelReload();
+		BecomeVariant( variant );
+	}
+
+	[Rpc.Host( NetFlags.OwnerOnly )]
+	void BecomeVariant( string variant )
+	{
+		if ( Match.HasKeys ) return;
+		if ( variant == GunName )
+		{
+			TurnInto( _before.Name ?? PlainName, _before.Camo );
+			_before = default;
+			return;
+		}
+		if ( GunKind.BaseOf( variant ) is not { } usual || usual != PlainName ) return;
+		if ( Variant is null ) _before = (GunName, Camo);
+		TurnInto( variant, 0 );
 	}
 
 	/// <summary>Make another gun of it, on the host. Its ammo stays.</summary>

@@ -152,7 +152,7 @@ public sealed partial class EnemySoldier
 		}
 		bool fights = _enemy.IsValid() && _sees;
 		Aims = fights && _enemy.WorldPosition.Distance( WorldPosition ) > 250 && !_runs;
-		if ( _clip <= 0 && Reload <= 0 || !_enemy.IsValid() && Reload <= 0 && _clip < gun.Weapon.ClipSize / 2 ) StartReload( gun );
+		if ( !IsMelee( gun ) && (_clip <= 0 && Reload <= 0 || !_enemy.IsValid() && Reload <= 0 && _clip < gun.Weapon.ClipSize / 2) ) StartReload( gun );
 		Go( gun, fights );
 		TurnAndAim( fights );
 		if ( fights ) Attack( gun );
@@ -233,6 +233,13 @@ public sealed partial class EnemySoldier
 	void MoveInFight( GunKind gun )
 	{
 		if ( !_nextMove ) return;
+		if ( IsMelee( gun ) )
+		{
+			_nextMove = 0.4f;
+			Stance = Stance.Standing;
+			SetGoal( _enemy.WorldPosition );
+			return;
+		}
 		_nextMove = Game.Random.Float( 0.7f, 2.2f );
 		float distance = _enemy.WorldPosition.Distance( WorldPosition ), likes = gun.Weapon.Class is 2 or 3 ? 500 : gun.Weapon.IsPistol ? 350 : gun.Weapon.Scope is not null ? 2200 : 1000;
 		var way = (_enemy.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
@@ -356,6 +363,9 @@ public sealed partial class EnemySoldier
 
 	float Reaction => Skill switch { 0 => 0.9f, 1 => 0.5f, _ => 0.25f };
 
+	/// <summary>It only hits those who are right in front of him.</summary>
+	static bool IsMelee( GunKind gun ) => gun.IsShield || gun.IsKnife;
+
 	void Attack( GunKind gun )
 	{
 		float distance = _enemy.WorldPosition.Distance( WorldPosition );
@@ -369,7 +379,7 @@ public sealed partial class EnemySoldier
 			_enemy.GetComponentInParent<IDamageable>()?.OnDamage( strike );
 			return;
 		}
-		if ( Reload > 0 || !_nextShot || _sinceFound < Reaction || !_struck ) return;
+		if ( IsMelee( gun ) || Reload > 0 || !_nextShot || _sinceFound < Reaction || !_struck ) return;
 		// Not before the gun points at them
 		if ( Vector3.GetAngle( Eyes.ToRotation().Forward, ChestOf( _enemy ) - EyesAt ) > 14 ) return;
 		if ( gun.Weapon.IsShotgun && distance > MathF.Max( 500, gun.Weapon.MaxRange ) ) return;

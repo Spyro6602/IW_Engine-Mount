@@ -31,6 +31,8 @@ public sealed class GunView : BaseWeaponModel
 	Vector2 _sway;
 	Angles _lastLook;
 
+	HeartSensor _sensor;
+
 	/// <summary>The one in the left hand, for guns that are held in pairs. It shows only that arm, and this one only the other.</summary>
 	GunView _other;
 	bool _left;
@@ -77,6 +79,14 @@ public sealed class GunView : BaseWeaponModel
 		Renderer.Enabled = true;
 		Renderer.Animation.Graph = graph;
 		_ready = true;
+		if ( !_left ) _sensor ??= HeartSensor.For( Mount, _kind );
+	}
+
+	protected override void OnDestroy()
+	{
+		_sensor?.Dispose();
+		_sensor = null;
+		base.OnDestroy();
 	}
 
 	async Task Load()
@@ -145,6 +155,7 @@ public sealed class GunView : BaseWeaponModel
 	protected override void OnUpdate()
 	{
 		if ( _clip is null || !_gun.IsValid() ) return;
+		if ( _sensor is not null && Scene.Camera.IsValid() ) _sensor.Update( Scene.Camera.WorldTransform, _gun is ReplayView ? [] : Match.Hearts( Scene ) );
 		_time += Time.Delta * _gun.HasteOf( _action );
 		if ( _kind.IsKnife && _action == GunAction.Idle ) _time = _clip.Length * KnifeRest;
 		if ( _clip.Loops && _clip.Length > 0 && _time >= _clip.Length )
@@ -182,7 +193,10 @@ public sealed class GunView : BaseWeaponModel
 				if ( !Play( GunAction.SprintLoop ) ) Rest();
 				break;
 			// Pump guns and bolt action rifles load the next round once they've fired
-			case GunAction.Fire or GunAction.AimedFire when _kind.Weapon.BoltAction && _time >= _kind.Weapon.FireTime:
+			// The shot itself can be over a bit sooner
+			case GunAction.Fire or GunAction.AimedFire when _kind.Weapon.BoltAction && _time < _kind.Weapon.FireTime:
+				break;
+			case GunAction.Fire or GunAction.AimedFire when _kind.Weapon.BoltAction:
 				if ( _gun.IsAimed ? PlayAny( GunAction.AimedRechamber, GunAction.Rechamber ) : Play( GunAction.Rechamber ) ) Eject();
 				else if ( done ) Rest();
 				break;

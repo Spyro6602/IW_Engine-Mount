@@ -96,6 +96,7 @@ public sealed class GameMount : BaseGameMount
 		_guns = GunKind.ReadAll( this, false );
 		_newerGuns = HasExpansion ? GunKind.ReadAll( this, true ) : [];
 		foreach ( var gun in _guns.Values.Concat( _newerGuns.Values ) ) gun.Register( context );
+		foreach ( var gun in _guns.Values.Where( x => !x.IsOther ) ) AddPrefab( context, gun.PrefabPath, new GunPrefab( gun ), "weapon" );
 		foreach ( var ammo in _guns.Values.GroupBy( x => x.AmmoName ) ) context.Add( ResourceType.GameResource, $"ammo/{ammo.Key}.ammo", new AmmoLoader( ammo.First() ) );
 		Soldiers = SoldierKind.ReadAll( this ).ToArray();
 		foreach ( var soldier in Soldiers ) context.Add( ResourceType.Model, $"soldiers/{soldier.Id}", new AssemblyLoader( soldier.Build, true ) );
@@ -112,12 +113,21 @@ public sealed class GameMount : BaseGameMount
 		foreach ( var vehicle in Vehicles )
 		{
 			context.Add( ResourceType.Model, VehicleShape.PathOf( vehicle.Id ), new VehicleShape( vehicle ) );
+			if ( vehicle.Model is { } model ) AddPrefab( context, vehicle.PrefabPath, new VehiclePrefab( vehicle, model ), "item" );
+			if ( vehicle.WinterModel is { } winter ) AddPrefab( context, $"{vehicle.PrefabPath}_winter", new VehiclePrefab( vehicle, winter ), "item" );
 			foreach ( var gun in new[] { vehicle.MainGun, vehicle.SideGun, vehicle.TopGun } ) if ( gun is not null ) _vehicleGuns[gun.Name] = gun;
 		}
 		if ( Moves.Count > 0 ) SoldierPrefab.Register( context, this );
 		foreach ( var map in MapKind.All.Where( x => HasFile( x.File ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
 		IsMounted = true;
 		return Task.CompletedTask;
+	}
+
+	/// <summary>Sandbox lists everything with its tag on this game's page of the spawn menu.</summary>
+	static void AddPrefab( MountContext context, string path, ResourceLoader prefab, string tag )
+	{
+		prefab.Tags.Add( tag );
+		context.Add( ResourceType.PrefabFile, path, prefab );
 	}
 
 	protected override void Shutdown()

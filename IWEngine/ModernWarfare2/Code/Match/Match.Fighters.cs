@@ -154,7 +154,7 @@ public sealed partial class Match
 		Teams[id] = (int)wanted;
 		if ( Mount is not { } mount ) return;
 		var side = Map?.Sides?.SoldiersOf( mount, wanted ) ?? mount.Soldiers.Where( x => x.Team == wanted ).ToArray();
-		var who = WishedLook( id, wanted ) ?? (Bots.ContainsKey( id ) ? Game.Random.FromArray( side ) : SoldierKind.Fitting( side, MainGunOf( id ) ));
+		var who = WishedLook( id, wanted ) ?? (Bots.ContainsKey( id ) ? Game.Random.FromArray( side.Where( x => x.Role != "riot" ).ToArray() ) ?? side.FirstOrDefault() : SoldierKind.Fitting( side, MainGunOf( id ) ));
 		if ( who is not null ) Looks[id] = Array.IndexOf( mount.Soldiers, who );
 	}
 
@@ -358,8 +358,8 @@ public sealed partial class Match
 		soldier.Fighter = id;
 		soldier.DisplayName = NameOf( id );
 		var set = mount.Soldiers.Where( x => x.Set == who.Set ).ToArray();
-		var guns = GunKind.Choices.Where( x => mount.GetGun( x ) is { } gun && who.Suits( gun ) ).ToArray();
-		var gun = guns.Length > 0 ? Game.Random.FromArray( guns ) : GunKind.Choices.FirstOrDefault( x => mount.GetGun( x ) is not null ) ?? soldier.GunName;
+		var guns = GunKind.BotChoices.Where( x => mount.GetGun( x ) is { } gun && who.Suits( gun ) ).ToArray();
+		var gun = guns.Length > 0 ? Game.Random.FromArray( guns ) : GunKind.BotChoices.FirstOrDefault( x => mount.GetGun( x ) is not null ) ?? soldier.GunName;
 		var kit = WithDeath( id, BotKit( id, gun ) );
 		(soldier.GunName, Kits[id], bot.SinceBack) = (kit.MainGun, kit.Text, 0);
 		place.NetworkSpawn();

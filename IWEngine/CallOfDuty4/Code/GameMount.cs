@@ -8,7 +8,7 @@ public sealed partial class GameMount : BaseGameMount
 	internal const long AppId = 7940;
 	const string ZoneRoot = "zone", ArchiveFolder = "main", Shared = "common_mp", Spoken = "localized_common_mp", Screens = "code_post_gfx_mp", Letters = "localized_code_post_gfx_mp", Menus = "ui_mp";
 	/// <summary>Missions of the campaign, which have launchers that nobody gets in multiplayer.</summary>
-	static string[] Guests => ["airlift", "bog_a", "hunted"];
+	static string[] Guests => ["airlift", "bog_a", "hunted", "blackout", "icbm"];
 	/// <summary>Unpacked zones to keep. They run to more than a hundred megabytes each.</summary>
 	const int KeptZones = 2;
 	/// <summary>How many to unpack at once while looking through all of them.</summary>

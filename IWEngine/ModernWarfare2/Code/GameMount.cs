@@ -7,6 +7,8 @@ public sealed partial class GameMount : BaseGameMount
 {
 	internal const long AppId = 10190;
 	const string ZoneRoot = "zone", ArchiveFolder = "main", Patch = "patch_mp", Shared = "common_mp", Spoken = "localized_common_mp", Screens = "code_post_gfx_mp", Letters = "localized_code_post_gfx_mp", Menus = "ui_mp", MenuLetters = "localized_ui_mp";
+	/// <summary>Missions with guns that multiplayer doesn't have, see <see cref="GunKind.IsGuest"/>.</summary>
+	static string[] Guests => ["oilrig", "estate", "cliffhanger", "ending", "so_bridge"];
 	/// <summary>Unpacked zones to keep. They run to more than a hundred megabytes each.</summary>
 	const int KeptZones = 2;
 	/// <summary>How many to unpack at once while looking through all of them.</summary>
@@ -65,7 +67,11 @@ public sealed partial class GameMount : BaseGameMount
 	/// <summary>Everything the game calls a weapon, also what nobody can hold.</summary>
 	readonly Dictionary<string, Formats.ZoneWeapon> _weapons = new( StringComparer.OrdinalIgnoreCase );
 	internal Formats.ZoneWeapon WeaponOf( string name ) => name is null ? null : _weapons.GetValueOrDefault( name );
-	internal GunKind GetGun( string name ) => name is null ? null : _guns.GetValueOrDefault( name );
+	/// <summary>A gun as the game has it, or null.</summary>
+	internal GunKind GetOwnGun( string name ) => name is null ? null : _guns.GetValueOrDefault( name );
+	/// <summary>Also one with more attachments than the game allows.</summary>
+	internal GunKind GetGun( string name ) => GetOwnGun( name ) is { } gun ? gun : name is null || !IsMounted ? null : _mixed.GetOrAdd( name, x => GunKind.Mix( this, x ) );
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string, GunKind> _mixed = new( StringComparer.OrdinalIgnoreCase );
 	internal ZoneEffect FindEffect( string name ) => name is null ? null : _effects.GetValueOrDefault( name );
 	internal string VisionOf( string name ) => _visions.GetValueOrDefault( $"vision/{name}.vision" );
 	internal void LogWarning( string message ) => Log.Warning( message );
@@ -116,6 +122,7 @@ public sealed partial class GameMount : BaseGameMount
 		_modelPaths.Clear();
 		_effects.Clear();
 		_guns.Clear();
+		_mixed.Clear();
 		_weapons.Clear();
 		_visions.Clear();
 		_texts.Clear();
@@ -150,7 +157,7 @@ public sealed partial class GameMount : BaseGameMount
 		var found = new Dictionary<string, ModelLoader>( StringComparer.OrdinalIgnoreCase );
 		var parts = new GunParts();
 		// What was changed later first, and then the shared zones, so what's in them is listed once under the shared folder
-		string[] names = [Patch, Shared, Spoken, Screens, Letters, Menus, MenuLetters, .. MapKind.All.Select( x => x.Zone )];
+		string[] names = [Patch, Shared, Spoken, Screens, Letters, Menus, MenuLetters, .. MapKind.All.Select( x => x.Zone ), .. Guests];
 		foreach ( var batch in names.Where( HasZone ).Chunk( Together ) )
 		{
 			var zones = new Zone[batch.Length];
@@ -169,7 +176,8 @@ public sealed partial class GameMount : BaseGameMount
 	void Collect( string file, Zone zone, Dictionary<string, ModelLoader> found, GunParts parts )
 	{
 		var assets = zone.Assets;
-		foreach ( var (name, weapon) in assets.Weapons ) _weapons.TryAdd( name, weapon );
+		bool guest = Guests.Contains( file );
+		if ( !guest ) foreach ( var (name, weapon) in assets.Weapons ) _weapons.TryAdd( name, weapon );
 		foreach ( var (name, material) in assets.Materials ) _materials.TryAdd( name, material );
 		foreach ( var (name, image) in assets.Images )
 		{
@@ -182,15 +190,18 @@ public sealed partial class GameMount : BaseGameMount
 		if ( file == Shared ) Impacts = assets.Impacts;
 		if ( file == Shared && assets.Files.Contains( Piercing.File ) ) PierceTable = assets.ReadFile( Piercing.File );
 		if ( file == Shared ) foreach ( var (name, animation) in assets.Animations.Where( x => x.Key.StartsWith( "pb_" ) || x.Key.StartsWith( "pt_" ) || x.Key.StartsWith( "mp_mantle_" ) ) ) _moves.TryAdd( name, animation );
-		foreach ( var name in assets.Files.Where( SoldierKind.IsScript ) ) _scripts.TryAdd( name, assets.ReadFile( name ) );
-		foreach ( var (name, table) in assets.Tables ) _tables.TryAdd( name, table );
-		foreach ( var (name, font) in assets.Fonts ) _fonts.TryAdd( name, font );
-		foreach ( var (name, model) in assets.Models.Where( x => SoldierKind.IsPart( x.Key ) ) ) _people.TryAdd( name, (file, model) );
-		parts.Add( file, zone );
-		Sounds.Add( file, assets, file == Spoken );
+		if ( !guest )
+		{
+			foreach ( var name in assets.Files.Where( SoldierKind.IsScript ) ) _scripts.TryAdd( name, assets.ReadFile( name ) );
+			foreach ( var (name, table) in assets.Tables ) _tables.TryAdd( name, table );
+			foreach ( var (name, font) in assets.Fonts ) _fonts.TryAdd( name, font );
+			foreach ( var (name, model) in assets.Models.Where( x => SoldierKind.IsPart( x.Key ) ) ) _people.TryAdd( name, (file, model) );
+		}
+		parts.Add( file, zone, guest );
+		Sounds.Add( file, assets, guest || file == Spoken, guest ? parts.SoundsOf( file ) : null );
 		foreach ( var (name, model) in assets.Models )
 		{
-			if ( _modelPaths.ContainsKey( name ) || !model.Surfaces.Any( x => x.TriangleCount > 0 ) ) continue;
+			if ( guest && !parts.IsUsed( name ) || _modelPaths.ContainsKey( name ) || !model.Surfaces.Any( x => x.TriangleCount > 0 ) ) continue;
 			var path = $"models/{MapKind.All.FirstOrDefault( x => x.Zone == file )?.Id ?? "common"}/{name}".ToLowerInvariant();
 			found[path] = new ModelLoader( file, name );
 			_modelPaths[name] = $"mount://{Id}/{path}.vmdl";

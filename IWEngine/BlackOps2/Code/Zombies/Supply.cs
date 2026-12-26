@@ -85,8 +85,20 @@ public sealed class Supply : BaseCombatWeapon
 }
 
 /// <summary>Puts a supply in the spawn menu.</summary>
-sealed class SupplyPrefab( SupplyKind kind, string model ) : ResourceLoader<BaseGameMount>
+sealed class SupplyPrefab( SupplyKind kind, string model ) : ResourceLoader<GameMount>
 {
+	/// <summary>Grenades, knives and perk bottles go with the weapons in Sandbox's spawn menu.</summary>
+	public static void Register( MountContext context, GameMount host )
+	{
+		foreach ( var kind in SupplyKind.All )
+		{
+			if ( kind.ModelIn( host ) is not { } model ) continue;
+			var loader = new SupplyPrefab( kind, model );
+			loader.Tags.Add( "weapon" );
+			context.Add( ResourceType.PrefabFile, $"entities/supplies/{kind.Id}.prefab", loader );
+		}
+	}
+
 	PrefabFile _prefab;
 
 	// The model isn't loaded here, as that would hold up the game

@@ -3,11 +3,48 @@ using Sandbox.Animation;
 
 namespace ModernWarfareTwo;
 
+/// <summary>What sort of thing a gun is.</summary>
+enum GunSort { None, Guns, Attachments, Launchers, Grenades, Knives }
+
 /// <summary>A gun from the game: what it's made of, and the resources that come from it.</summary>
-sealed class GunKind
+sealed partial class GunKind
 {
 	const string Multiplayer = "_mp";
 	const int BulletType = 0, ProjectileType = 2, ShieldType = 3, GrenadeClass = 6, RocketClass = 7, AltInventory = 3;
+	/// <summary>Guns that only the campaign has, and what they are called here.</summary>
+	static Dictionary<string, string> GuestNames => new()
+	{
+		["m4_sd_cloth"] = "M4A1 Cloth Wrap",
+		["dragunov"] = "Dragunov",
+		["dragunov_arctic"] = "Dragunov Arctic",
+		["dragunov_woodland"] = "Dragunov Woodland",
+		["m40a3"] = "M40A3",
+		["remington700"] = "R700",
+		["m60e4"] = "M60E4",
+		["winchester1200"] = "W1200",
+		["colt45"] = "M1911",
+		["uzi_sd"] = "Mini-Uzi SD",
+		["g36c_reflex"] = "G36C Red Dot Sight",
+		["masada_silencer_mt_camo_on"] = "ACR Arctic Silencer",
+		["masada_silencer_mt_dust_on"] = "ACR Desert Silencer",
+		["masada_silencer_mt_black_on"] = "ACR Black Silencer",
+		["kriss_acog_silencer"] = "Vector Black ACOG Scope"
+	};
+	/// <summary>Versions of a gun with a look of their own, and the gun they are made of.</summary>
+	static Dictionary<string, string> Variants => new()
+	{
+		["m4_sd_cloth"] = "m4_mp",
+		["masada_silencer_mt_camo_on"] = "masada_mp",
+		["masada_silencer_mt_dust_on"] = "masada_mp",
+		["masada_silencer_mt_black_on"] = "masada_mp",
+		["kriss_acog_silencer"] = "kriss_mp",
+		["uzi_sd"] = "uzi_mp",
+		["dragunov_arctic"] = "dragunov",
+		["dragunov_woodland"] = "dragunov"
+	};
+	/// <summary>The gun that this is a special version of, or null.</summary>
+	public static string BaseOf( string name ) => name is null ? null : Variants.GetValueOrDefault( name );
+	public static string[] VariantsOf( string name ) => Variants.Where( x => x.Value == name ).Select( x => x.Key ).ToArray();
 	/// <summary>First-person arms, whose bones all guns are held by.</summary>
 	public const string Arms = "viewmodel_base_viewhands";
 	/// <summary>What the knife is called here when it's by itself.</summary>
@@ -18,7 +55,7 @@ sealed class GunKind
 	public ZoneWeapon Weapon { get; private init; }
 	public string Id => Weapon.Name;
 	public string Title { get; private init; }
-	public GunShelfKind Shelf { get; private init; }
+	public GunSort Sort { get; private init; }
 	public Dictionary<GunAction, GunClip> Clips { get; private init; }
 	/// <summary>Where the arms and gun go to look down the sights. It starts from where they are held at the hip.</summary>
 	public Transform[] AimPath { get; private set; } = [];
@@ -37,6 +74,8 @@ sealed class GunKind
 	public bool IsAutomatic => Burst == 0;
 	/// <summary>It's aimed through a screen, which the game's campaign draws by itself.</summary>
 	public bool HasScreen => Id == "javelin_mp";
+	/// <summary>It shows on a screen whose heart beats nearby.</summary>
+	public bool HasSensor => Frame.View.Find( "tag_screen_tl" ) >= 0 && !Weapon.HiddenBones.Contains( "tag_heartbeat", StringComparer.OrdinalIgnoreCase );
 	public bool Launches => Weapon.Type == ProjectileType;
 	public bool EjectsBrass => Frame.View.Find( "tag_brass" ) >= 0;
 	/// <summary>What it shoots drops like something that was thrown.</summary>
@@ -44,7 +83,7 @@ sealed class GunKind
 	/// <summary>How many shots each pull of the trigger is good for, or 0 when it goes on.</summary>
 	public int Burst => Weapon.FireType is >= 2 and <= 4 ? Weapon.FireType : Weapon.FireType is 1 or 5 ? 1 : 0;
 	/// <summary>It under its barrel, or null.</summary>
-	public string Other => Shelf == GunShelfKind.None && Parts.Extras.Length == 0 ? null : Weapon.Other;
+	public string Other => Sort == GunSort.None && Parts.Extras.Length == 0 || IsGuest( Weapon ) ? null : Weapon.Other;
 	/// <summary>Which row of the game's effects its hits have.</summary>
 	public int HitRow => Weapon.Impact switch { 1 => Ground.Small, 3 => Ground.Piercing, 4 => Ground.Pellets, _ => Ground.Large };
 
@@ -77,6 +116,8 @@ sealed class GunKind
 
 	/// <summary>What everyone can start a match with.</summary>
 	public static string[] Choices => ["m4_mp", "famas_mp", "scar_mp", "tavor_mp", "fal_mp", "m16_mp", "masada_mp", "fn2000_mp", "ak47_mp", "mp5k_mp", "ump45_mp", "kriss_mp", "p90_mp", "uzi_mp", "sa80_mp", "rpd_mp", "mg4_mp", "aug_mp", "m240_mp", "cheytac_mp", "barrett_mp", "wa2000_mp", "m21_mp", Shield];
+	/// <summary>Bots have no use for a shield.</summary>
+	public static string[] BotChoices => [.. Choices.Where( x => x != Shield )];
 	public static string[] SideChoices => ["pp2000_mp", "glock_mp", "beretta393_mp", "tmp_mp", "spas12_mp", "aa12_mp", "striker_mp", "ranger_mp", "m1014_mp", "model1887_mp", "usp_mp", "coltanaconda_mp", "beretta_mp", "deserteagle_mp", "deserteaglegold_mp", "at4_mp", "m79_mp", "stinger_mp", "javelin_mp", "rpg_mp"];
 	public static string PistolOf( string nation ) => nation switch { "american" or "seal" => "beretta_mp", "taskforce" => "usp_mp", _ => "deserteagle_mp" };
 	/// <summary>The grenade that comes with a gun besides the usual one, like in the game's own classes.</summary>
@@ -87,7 +128,9 @@ sealed class GunKind
 
 	/// <summary>Whether players can hold it. What's under a barrel counts as well.</summary>
 	public static bool IsGun( ZoneWeapon weapon ) => weapon.ViewModel is not null && weapon.WorldModel is not null && (Thrown.Contains( weapon.Name ) || IsDevice( weapon.Name ) || weapon.Name == Shield
-		|| weapon.Type is BulletType or ProjectileType && weapon.Class <= RocketClass && weapon.Name is not ("gl_mp" or "onemanarmy_mp" or "artillery_mp" or "none") && !weapon.Name.StartsWith( "ac130" ) && !weapon.Name.StartsWith( "heli" ) && !weapon.Name.StartsWith( "remotemissile" ) && !weapon.Name.StartsWith( "harrier" ));
+		|| weapon.Type is BulletType or ProjectileType && weapon.Class <= RocketClass && weapon.Name is not ("gl_mp" or "onemanarmy_mp" or "artillery_mp" or "stealth_bomb_mp" or "destructible_car" or "none") && !weapon.Name.StartsWith( "ac130" ) && !weapon.Name.StartsWith( "heli" ) && !weapon.Name.StartsWith( "remotemissile" ) && !weapon.Name.StartsWith( "harrier" ));
+
+	public static bool IsGuest( ZoneWeapon weapon ) => GuestNames.ContainsKey( weapon.Name );
 
 	/// <summary>Every gun there is, and the knife by itself.</summary>
 	public static GunKind[] All( GameMount host, GunParts parts )
@@ -106,7 +149,7 @@ sealed class GunKind
 			bool under = weapon.Inventory == AltInventory;
 			// Names are the gun, and then its attachments in the order of the alphabet
 			var (gun, extras) = (plain( weapon.Name ), Array.Empty<string>());
-			if ( !under && gun.Split( '_' ) is { Length: > 1 } cut && names.Contains( cut[0] + Multiplayer ) ) (gun, extras) = (cut[0], cut[1..]);
+			if ( !under && !IsGuest( weapon ) && gun.Split( '_' ) is { Length: > 1 } cut && names.Contains( cut[0] + Multiplayer ) ) (gun, extras) = (cut[0], cut[1..]);
 			if ( !frames.TryGetValue( GunFrame.KeyOf( weapon ), out var frame ) )
 			{
 				var id = plain( weapon.Name );
@@ -116,6 +159,7 @@ sealed class GunKind
 			// The game's names have the attachments in them only for some
 			var title = parts.TextOf( parts.Weapons.Find( x => x.Weapon.Name.Equals( gun + Multiplayer, StringComparison.OrdinalIgnoreCase ) ).Weapon?.Title ?? weapon.Title ) ?? gun.ToUpperInvariant();
 			if ( weapon.Name == Placeholder ) title = "Default Weapon";
+			else if ( GuestNames.TryGetValue( weapon.Name, out var guest ) ) title = guest;
 			else if ( under ) title = weapon.Class == GrenadeClass ? "Grenade Launcher" : "Shotgun";
 			else if ( extras.Length > 0 ) title = $"{title} {string.Join( " + ", extras.Select( parts.TitleOfExtra ) )}";
 			var left = extras.Contains( "akimbo" ) ? GunClip.FindAll( weapon, parts, true ) : null;
@@ -136,7 +180,7 @@ sealed class GunKind
 				Frame = frame,
 				GraphPath = frame.Join( weapon, clips.Values ),
 				LeftGraphPath = left is null ? null : leftFrame.Join( weapon, left.Values ),
-				Shelf = under || IsHandy( weapon.Name ) ? GunShelfKind.None : weapon.IsGrenade ? GunShelfKind.Grenades : extras.Length > 1 ? GunShelfKind.None : extras.Length == 1 ? GunShelfKind.Attachments : weapon.Type == ProjectileType ? GunShelfKind.Launchers : weapon.Type == ShieldType ? GunShelfKind.Knives : GunShelfKind.Guns,
+				Sort = under || IsHandy( weapon.Name ) ? GunSort.None : weapon.IsGrenade ? GunSort.Grenades : extras.Length > 1 ? GunSort.None : extras.Length == 1 ? GunSort.Attachments : weapon.Type == ProjectileType ? GunSort.Launchers : weapon.Type == ShieldType ? GunSort.Knives : GunSort.Guns,
 				WorldBounds = frame.WorldBounds,
 				WorldMuzzle = frame.World.PlaceOf( "tag_flash" )
 			} );
@@ -169,7 +213,7 @@ sealed class GunKind
 			AnimationSounds = gun.AnimationSounds
 		};
 		if ( clips.Count == 0 || GunFrame.Make( host, parts, KnifeId, weapon, "tag_knife_attach" ) is not { } frame ) return null;
-		return new() { Title = "Knife", Shelf = GunShelfKind.Knives, Clips = clips, Weapon = weapon, Frame = frame, GraphPath = frame.Join( weapon, clips.Values ), Parts = (KnifeId, []), WorldBounds = frame.WorldBounds };
+		return new() { Title = "Knife", Sort = GunSort.Knives, Clips = clips, Weapon = weapon, Frame = frame, GraphPath = frame.Join( weapon, clips.Values ), Parts = (KnifeId, []), WorldBounds = frame.WorldBounds };
 	}
 
 	public string PrefabPath => $"entities/weapons/{Id}.prefab";
@@ -180,7 +224,7 @@ sealed class GunKind
 	public string WorldModelPath => Frame.WorldPath( 0 );
 	public string GraphPath { get; private init; }
 	/// <summary>All variants of a gun use the same ammo.</summary>
-	string AmmoName => Shelf == GunShelfKind.None && Parts.Extras.Length == 0 ? Id : Parts.Gun;
+	string AmmoName => Sort == GunSort.None && Parts.Extras.Length == 0 ? Id : Parts.Gun;
 	public string AmmoPath => $"mount://{GameMount.Id}/ammo/{AmmoName}.ammo";
 	public string IconPath => $"mount://{GameMount.Id}/ammo/{AmmoName}_icon.vtex";
 	public string ScopePath => $"mount://{GameMount.Id}/ammo/{AmmoName}_scope.vtex";
@@ -190,7 +234,13 @@ sealed class GunKind
 	{
 		if ( known.Add( $"frame {Frame.Id}" ) ) Frame.Register( context );
 		if ( LeftFrame is not null && known.Add( $"frame {LeftFrame.Id}" ) ) LeftFrame.Register( context );
-		if ( Shelf != GunShelfKind.None || Parts.Extras.Length > 0 || IsHandy( Id ) ) context.Add( ResourceType.PrefabFile, PrefabPath, new GunPrefab( this ) );
+		if ( Sort != GunSort.None || Parts.Extras.Length > 0 || IsHandy( Id ) )
+		{
+			var prefab = new GunPrefab( this );
+			// Sandbox lists everything with this tag on the game's page of its weapons. Attachments and special versions are in the gun menu
+			if ( Sort is not (GunSort.None or GunSort.Attachments) && BaseOf( Id ) is null ) prefab.Tags.Add( "weapon" );
+			context.Add( ResourceType.PrefabFile, PrefabPath, prefab );
+		}
 		if ( IsKnife ) return;
 		if ( Weapon.Icon is not null && known.Add( IconPath ) ) context.Add( ResourceType.Texture, $"ammo/{AmmoName}_icon", new ImageLoader( Weapon.Icon ) );
 		if ( Weapon.Scope is not null && known.Add( ScopePath ) ) context.Add( ResourceType.Texture, $"ammo/{AmmoName}_scope", new ImageLoader( Weapon.Scope ) );

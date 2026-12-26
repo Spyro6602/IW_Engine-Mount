@@ -78,6 +78,7 @@ public sealed class GameMount : BaseGameMount
 		Sounds.Register( context );
 		_guns = GunKind.ReadAll( this );
 		foreach ( var gun in _guns.Values ) gun.Register( context );
+		foreach ( var gun in _guns.Values.Where( x => !x.IsOther ) ) AddPrefab( context, gun.PrefabPath, new GunPrefab( gun ), "weapon" );
 		foreach ( var ammo in _guns.Values.GroupBy( x => x.AmmoName ) ) context.Add( ResourceType.GameResource, $"ammo/{ammo.Key}.ammo", new AmmoLoader( ammo.First() ) );
 		Soldiers = SoldierKind.ReadAll( this ).ToArray();
 		foreach ( var soldier in Soldiers ) context.Add( ResourceType.Model, $"soldiers/{soldier.Id}", new AssemblyLoader( soldier.Build, true ) );
@@ -93,6 +94,13 @@ public sealed class GameMount : BaseGameMount
 		foreach ( var map in MapKind.All.Where( x => HasFile( x.File ) ) ) context.Add( ResourceType.Scene, map.Path, new GameMap( map ) );
 		IsMounted = true;
 		return Task.CompletedTask;
+	}
+
+	/// <summary>Sandbox lists everything with its tag on this game's page of the spawn menu.</summary>
+	static void AddPrefab( MountContext context, string path, ResourceLoader prefab, string tag )
+	{
+		prefab.Tags.Add( tag );
+		context.Add( ResourceType.PrefabFile, path, prefab );
 	}
 
 	protected override void Shutdown()

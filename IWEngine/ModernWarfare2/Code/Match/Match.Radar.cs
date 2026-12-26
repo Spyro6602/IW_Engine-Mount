@@ -9,6 +9,21 @@ public sealed partial class Match
 	/// <summary>Everyone there is on this computer, with where they look.</summary>
 	IEnumerable<(GameObject Thing, Guid Id, Vector3 At, float Looks)> Everybody() => Alive( Scene ).Select( x => (x.GameObject, IdOf( x ), x.WorldPosition, x.EyeAngles.yaw) )
 		.Concat( Scene.GetAllComponents<EnemySoldier>().Where( x => !x.IsGone && x.Fighter != Guid.Empty ).Select( x => (x.GameObject, x.Fighter, x.WorldPosition, x.State.Eyes.yaw) ) );
+
+	/// <summary>Everyone whose heart can be heard, on this computer. Ninjas make no sound.</summary>
+	internal static IEnumerable<(GameObject Thing, bool IsFoe)> Hearts( Scene scene )
+	{
+		var match = IsRunning ? Current : null;
+		foreach ( var player in Alive( scene ) )
+			if ( IdOf( player ) != MyId && match?.Has( IdOf( player ), Perks.Ninja ) != true ) yield return (player.GameObject, match?.AreFoes( IdOf( player ), MyId ) ?? true);
+		foreach ( var npc in scene.GetAllComponents<Sandbox.Npcs.BaseNpc>() )
+		{
+			if ( npc is EnemySoldier { IsGone: true } || !Sandbox.Npcs.BaseNpc.IsLiveTarget( npc.GameObject ) ) continue;
+			var fighter = npc is EnemySoldier soldier ? soldier.Fighter : Guid.Empty;
+			if ( match is null || fighter == Guid.Empty ) yield return (npc.GameObject, true);
+			else if ( !match.Has( fighter, Perks.Ninja ) ) yield return (npc.GameObject, match.AreFoes( fighter, MyId ));
+		}
+	}
 	bool IsPinged( GameObject thing ) => _shots.TryGetValue( thing, out var since ) && since < PingTime;
 
 	/// <summary>Where everyone was when the line last went over them.</summary>

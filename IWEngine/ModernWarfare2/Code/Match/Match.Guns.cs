@@ -9,12 +9,12 @@ public sealed partial class Match
 	[ConVar( "mw2.my_gun_key", ConVarFlags.Saved, Help = "The key that opens the menu with attachments and camouflage for the Modern Warfare 2 gun in your hands." )]
 	public static GunMenuKey OpensGuns { get; set; } = GunMenuKey.K;
 
-	const float GunHintTime = 6;
-	/// <summary>How many of each there's room for next to each other.</summary>
-	const int GunRows = 18;
+	[ConVar( "mw2.many_extras", ConVarFlags.Saved, Help = "Put as many attachments on a gun as fit together, outside of matches." )]
+	public static bool ManyExtras { get; set; }
 
+	const float GunHintTime = 6;
 	/// <param name="Has">It's on the gun now.</param>
-	sealed record GunButton( Rect Place, string Text, Action Pick, string Id = null, bool Has = false, bool IsExtra = false );
+	sealed record GunButton( Rect Place, string Text, Action Pick, string Id = null, bool Has = false, bool IsExtra = false, bool Works = true );
 
 	GameObject _gunScreen;
 	int _gunChoice;
@@ -31,7 +31,19 @@ public sealed partial class Match
 
 	static string[] ExtrasFor( Gun gun ) => Kit.ExtrasOf( gun.Parts.Gun );
 	static Camo[] CamosFor( Gun gun ) => Camo.For( gun.Parts.Gun ) is { Length: > 1 } camos ? camos : [];
-	static bool HasChoices( Gun gun ) => ExtrasFor( gun ).Length > 1 || CamosFor( gun ).Length > 1;
+	static string[] VariantsFor( Gun gun ) => GunKind.VariantsOf( gun.PlainName ).Where( x => Mount?.GetGun( x ) is not null ).ToArray();
+	static bool HasChoices( Gun gun ) => ExtrasFor( gun ).Length > 1 || CamosFor( gun ).Length > 1 || VariantsFor( gun ).Length > 0;
+	/// <summary>Whether there's more than one that could be on it.</summary>
+	static bool TakesMany( Gun gun ) => ExtrasFor( gun ).Length > 2;
+
+	/// <summary>All that is on a gun once one more is picked. It takes the place of what doesn't go with it.</summary>
+	static string AddExtra( string name, string[] has, string extra )
+	{
+		var all = has.Where( x => Kit.Fits( x, extra ) ).Append( extra ).ToArray();
+		while ( all.Length > 1 && Mount?.GetGun( Kit.FullName( name, Kit.Join( all ) ) ) is null ) all = all[1..];
+		return Kit.Join( all );
+	}
+	static float VariantsTop( Gun gun ) => RowsTop + 40 + (ExtrasFor( gun ).Length + (TakesMany( gun ) ? 1 : 0)) * RowStep;
 
 	/// <summary>First the attachments, then the colours, and the way out. With Bling there can be two, so picking adds one or takes it off.</summary>
 	GunButton[] GunButtons( Gun gun )
@@ -39,11 +51,14 @@ public sealed partial class Match
 		var (name, on) = gun.Parts;
 		var has = Kit.ExtraList( on );
 		var colors = Camo.Get( gun.Camo )?.Id;
-		string with( string extra ) => extra == Kit.None ? Kit.None : has.Contains( extra ) ? Kit.Join( has.Where( x => x != extra ) ) : has.LastOrDefault( x => Kit.ExtrasWith( name, x ).Contains( extra ) ) is { } other ? Kit.Join( extra, other ) : extra;
+		string with( string extra ) => extra == Kit.None ? Kit.None : has.Contains( extra ) ? Kit.Join( has.Where( x => x != extra ) ) : ManyExtras ? AddExtra( name, has, extra ) : has.LastOrDefault( x => Kit.ExtrasWith( name, x ).Contains( extra ) ) is { } other ? Kit.Join( extra, other ) : extra;
+		bool plain = gun.Variant is null;
 		return
 		[
-			.. ExtrasFor( gun ).Select( ( x, i ) => new GunButton( AtLeft( 0, RowsTop + 20 + i * RowStep, RowsWide, RowStep ), TitleOfExtra( x ), () => gun.Fit( with( x ), gun.Camo ), x, x == Kit.None ? has.Length == 0 : has.Contains( x ), true ) ),
-			.. CamosFor( gun ).Select( ( x, i ) => new GunButton( AtLeft( 226, RowsTop + 20 + i * RowStep, 180, RowStep ), x.Title, () => gun.Fit( on, x.Number ), x.Id, x.Id == colors ) ),
+			.. ExtrasFor( gun ).Select( ( x, i ) => new GunButton( AtLeft( 0, RowsTop + 20 + i * RowStep, RowsWide, RowStep ), TitleOfExtra( x ), () => gun.Fit( with( x ), gun.Camo ), x, plain && (x == Kit.None ? has.Length == 0 : has.Contains( x )), true, plain ) ),
+			.. TakesMany( gun ) ? [new GunButton( AtLeft( 0, RowsTop + 20 + ExtrasFor( gun ).Length * RowStep, RowsWide, RowStep ), $"SEVERAL AT ONCE: {(ManyExtras ? "ON" : "OFF")}", () => ManyExtras = !ManyExtras, Has: ManyExtras && plain, Works: plain )] : Array.Empty<GunButton>(),
+			.. VariantsFor( gun ).Select( ( x, i ) => new GunButton( AtLeft( 0, VariantsTop( gun ) + i * RowStep, RowsWide, RowStep ), Mount.GetGun( x ).Title, () => gun.Swap( x ), Has: gun.Variant == x ) ),
+			.. CamosFor( gun ).Select( ( x, i ) => new GunButton( AtLeft( 226, RowsTop + 20 + i * RowStep, 180, RowStep ), x.Title, () => gun.Fit( on, x.Number ), x.Id, plain && x.Id == colors, Works: plain ) ),
 			new( BackPlace, Words( "MENU_BACK", "Back" ).ToUpperInvariant(), CloseGuns )
 		];
 	}
@@ -109,6 +124,7 @@ public sealed partial class Match
 	/// <summary>The menu stays, so that one can see what it does and try the next.</summary>
 	static void PickGunPart( GunButton button )
 	{
+		if ( !button.Works ) return;
 		Mount?.Sounds?.PlayFlat( PickSound );
 		button.Pick();
 	}
@@ -138,13 +154,14 @@ public sealed partial class Match
 		if ( hasCamos ) Shade( hud, AtLeft( 222, RowsTop, 184, 24 + CamosFor( gun ).Length * RowStep ), Color.Black.WithAlpha( 0.6f ) );
 		WriteBig( hud, mount, TitleOfGun( gun.Parts.Gun ), (RowsWide - 4) * unit, 14 * unit, TitleSize * unit, Color.White, 1 );
 		WriteBig( hud, mount, Words( "MENU_ATTACHMENTS_CAPS", "ATTACHMENTS" ), (RowsWide - 4) * unit, (RowsTop + 10) * unit, SmallSize * unit, MenuGold, 1 );
+		if ( VariantsFor( gun ).Length > 0 ) WriteBig( hud, mount, "SPECIAL VERSIONS", (RowsWide - 4) * unit, (VariantsTop( gun ) - 10) * unit, SmallSize * unit, MenuGold, 1 );
 		if ( hasCamos ) WriteBig( hud, mount, Words( "MENU_CAMO_CAPS", "CAMOUFLAGE" ), 230 * unit, (RowsTop + 10) * unit, SmallSize * unit, MenuGold, 0 );
 		for ( int i = 0; i < buttons.Length; i++ )
 		{
 			var button = buttons[i];
 			bool pointed = i == _gunChoice, isRight = button.Place.Left > 0;
 			if ( pointed ) Picture( hud, isRight ? "popup_button_selection_bar_flipped" : "menu_button_selection_bar", isRight ? button.Place : new Rect( button.Place.Right - 280 * unit, button.Place.Top, 336 * unit, button.Place.Height ), Color.White );
-			Write( hud, mount, Fit( mount, button.Text, TextSize * unit, button.Place.Width - 12 * unit ), isRight ? button.Place.Left + 8 * unit : button.Place.Right - 4 * unit, button.Place.Center.y, TextSize * unit, button.Has ? MenuGold : pointed ? Color.White : Color.White.WithAlpha( 0.85f ), isRight ? 0 : 1 );
+			Write( hud, mount, Fit( mount, button.Text, TextSize * unit, button.Place.Width - 12 * unit ), isRight ? button.Place.Left + 8 * unit : button.Place.Right - 4 * unit, button.Place.Center.y, TextSize * unit, !button.Works ? Color.White.WithAlpha( 0.3f ) : button.Has ? MenuGold : pointed ? Color.White : Color.White.WithAlpha( 0.85f ), isRight ? 0 : 1 );
 		}
 		if ( buttons.ElementAtOrDefault( _gunChoice ) is not { Id: { } id and not Kit.None } shown ) return;
 		var camo = shown.IsExtra ? null : Camo.All.FirstOrDefault( x => x.Id == id );

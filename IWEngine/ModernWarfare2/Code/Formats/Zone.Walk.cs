@@ -14,7 +14,7 @@ enum ZoneKind
 // What follows each structure in the file, in the order the game loads it
 public sealed partial class Zone
 {
-	const int Grounds = 31, WeaponAnimations = 37, Techniques = 48, Plane = 20;
+	const int Grounds = 31, WeaponAnimations = 37, Techniques = 48, Plane = 20, TrackSegment = 72, PathNode = 168;
 
 	int SizeOf( ZoneKind kind ) => kind switch
 	{
@@ -33,6 +33,7 @@ public sealed partial class Zone
 		ZoneKind.LoadedSound => 64,
 		ZoneKind.ClipMap or ZoneKind.ClipMapSp => 512,
 		ZoneKind.ComWorld => 24,
+		ZoneKind.GameWorldSp => 112,
 		ZoneKind.GameWorldMp => 16,
 		ZoneKind.MapEnts => 88,
 		ZoneKind.FxWorld => 176,
@@ -51,6 +52,7 @@ public sealed partial class Zone
 		ZoneKind.StructuredData => 24,
 		ZoneKind.Tracer => 120,
 		ZoneKind.Vehicle => 1008,
+		ZoneKind.AddonMapEnts => 72,
 		_ => throw new InvalidDataException( $"{Name}: unknown asset type {kind}" )
 	};
 
@@ -77,19 +79,24 @@ public sealed partial class Zone
 				break;
 			case ZoneKind.ClipMap or ZoneKind.ClipMapSp: LookClip( p ); break;
 			case ZoneKind.ComWorld: Each( p.At( 16 ), 72, I32( p.At( 12 ) ), x => Text( x.At( 64 ) ) ); break;
-			case ZoneKind.GameWorldMp:
-				if ( New( p.At( 8 ), 4, 144 ) is { } glass )
-				{
-					New( glass, 4, 12L * I32( glass.At( 8 ) ) );
-					Each( glass.At( 24 ), 24, I32( glass.At( 16 ) ), x => { Text( x ); New( x.At( 16 ), 2, U16( x.At( 10 ) ) * 2 ); } );
-				}
+			case ZoneKind.GameWorldSp:
+				LookPaths( p.At( 8 ) );
+				Each( p.At( 88 ), TrackSegment, I32( p.At( 96 ) ), LookTrack );
+				LookPanes( p.At( 104 ) );
 				break;
+			case ZoneKind.GameWorldMp: LookPanes( p.At( 8 ) ); break;
 			case ZoneKind.MapEnts:
 				New( p.At( 8 ), 1, I32( p.At( 16 ) ) );
 				New( p.At( 32 ), 4, 8L * I32( p.At( 24 ) ) );
 				New( p.At( 48 ), 4, 32L * I32( p.At( 40 ) ) );
 				New( p.At( 64 ), 4, 20L * I32( p.At( 56 ) ) );
 				Each( p.At( 72 ), 24, U8( p.At( 80 ) ), Text );
+				break;
+			case ZoneKind.AddonMapEnts:
+				New( p.At( 8 ), 1, I32( p.At( 16 ) ) );
+				New( p.At( 32 ), 4, 8L * I32( p.At( 24 ) ) );
+				New( p.At( 48 ), 4, 32L * I32( p.At( 40 ) ) );
+				New( p.At( 64 ), 4, 20L * I32( p.At( 56 ) ) );
 				break;
 			case ZoneKind.FxWorld: LookGlass( p.At( 8 ) ); break;
 			case ZoneKind.GfxWorld: LookWorld( p ); break;
@@ -112,6 +119,40 @@ public sealed partial class Zone
 			case ZoneKind.Tracer: Asset( ZoneKind.Material, p.At( 8 ) ); break;
 			case ZoneKind.Vehicle: LookVehicle( p ); break;
 		}
+	}
+
+	void LookPanes( ZonePtr slot )
+	{
+		if ( New( slot, 4, 144 ) is not { } glass ) return;
+		New( glass, 4, 12L * I32( glass.At( 8 ) ) );
+		Each( glass.At( 24 ), 24, I32( glass.At( 16 ) ), x => { Text( x ); New( x.At( 16 ), 2, U16( x.At( 10 ) ) * 2 ); } );
+	}
+
+	// The ways that people and cars take in the campaign
+
+	void LookPaths( ZonePtr p )
+	{
+		int nodes = I32( p );
+		Each( p.At( 8 ), PathNode, nodes, x => New( x.At( 64 ), 4, 12L * U16( x.At( 56 ) ) ) );
+		Reserve( p.At( 16 ), 16, 16L * nodes );
+		New( p.At( 32 ), 2, 2L * nodes );
+		New( p.At( 40 ), 2, 2L * nodes );
+		New( p.At( 56 ), 1, I32( p.At( 48 ) ) );
+		Each( p.At( 72 ), 24, I32( p.At( 64 ) ), LookPathTree );
+	}
+
+	void LookPathTree( ZonePtr p )
+	{
+		if ( I32( p ) < 0 ) New( p.At( 16 ), 2, 2L * I32( p.At( 8 ) ) );
+		else for ( int i = 0; i < 2; i++ ) if ( New( p.At( 8 + i * Wide ), 4, 24 ) is { } part ) LookPathTree( part );
+	}
+
+	void LookTrack( ZonePtr p )
+	{
+		Text( p );
+		Each( p.At( 8 ), 72, I32( p.At( 16 ) ), x => New( x.At( 56 ), 4, 12L * I32( x.At( 64 ) ) ) );
+		for ( int i = 0; i < 2; i++ )
+			Each( p.At( 24 + i * 16 ), Wide, I32( p.At( 32 + i * 16 ) ), x => { if ( New( x, 4, TrackSegment ) is { } other ) LookTrack( other ); } );
 	}
 
 	void LookBrushWrapper( ZonePtr p )

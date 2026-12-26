@@ -44,10 +44,21 @@ sealed record Kit( string Gun, string Extra, string Side, string SideExtra, stri
 		return plain.IndexOf( '_' ) is > 0 and var cut && Guns.Concat( Sides ).Contains( plain[..cut] ) ? (plain[..cut], plain[(cut + 1)..]) : (plain, None);
 	}
 
+	/// <summary>What there's one place for: a sight, and something below the barrel or in the other hand.</summary>
+	static string[] Sights => ["reflex", "eotech", "acog", "thermal"];
+	static string[] Holds => ["gl", "shotgun", "grip", "tactical", "akimbo"];
+	internal static bool IsShaping( string extra ) => Sights.Contains( extra ) || Holds.Contains( extra );
+	/// <summary>Whether two attachments can be on a gun together, though the game might not allow it.</summary>
+	internal static bool Fits( string one, string other )
+	{
+		bool isPair( string x, string y ) => x == "akimbo" && (Sights.Contains( y ) || y == "heartbeat");
+		return one != other && !(Sights.Contains( one ) && Sights.Contains( other )) && !(Holds.Contains( one ) && Holds.Contains( other )) && !isPair( one, other ) && !isPair( other, one );
+	}
+
 	/// <summary>What fits on a gun by itself, in the order of the game's table.</summary>
-	public static string[] ExtrasOf( string gun ) => [None, .. (Mount?.TableOf( "mp/statstable.csv" )?.FirstOrDefault( x => x.Length > 11 && x[4] == gun )?.Skip( 11 ).Take( 10 ) ?? []).Where( x => x != "" && Mount.GetGun( FullName( gun, x ) ) is not null )];
+	public static string[] ExtrasOf( string gun ) => [None, .. (Mount?.TableOf( "mp/statstable.csv" )?.FirstOrDefault( x => x.Length > 11 && x[4] == gun )?.Skip( 11 ).Take( 10 ) ?? []).Where( x => x != "" && Mount.GetOwnGun( FullName( gun, x ) ) is not null )];
 	/// <summary>What fits on it besides something else.</summary>
-	public static string[] ExtrasWith( string gun, string other ) => other == None ? [None] : [None, .. ExtrasOf( gun ).Where( x => x != None && x != other && Mount?.GetGun( FullName( gun, Join( x, other ) ) ) is not null )];
+	public static string[] ExtrasWith( string gun, string other ) => other == None ? [None] : [None, .. ExtrasOf( gun ).Where( x => x != None && x != other && Mount?.GetOwnGun( FullName( gun, Join( x, other ) ) ) is not null )];
 
 	public static Kit Read( string text ) => text?.Split( ',' ) is { Length: Parts } x ? new Kit( x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10].ToInt(), x[11], x[12] ).Checked() : Standard( 0 );
 

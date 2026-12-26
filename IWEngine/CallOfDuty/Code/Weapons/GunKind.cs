@@ -44,8 +44,7 @@ sealed class GunKind
 	public string AmmoPath => $"mount://{GameMount.Id}/ammo/{AmmoName}.ammo";
 	public string AmmoName => (Weapon.AmmoName ?? Id).ToLowerInvariant();
 	public string PrefabPath => $"weapons/{Id}";
-	/// <summary>Which of the small mounts has the prefab, see <see cref="Shelf"/>.</summary>
-	public string FullPrefabPath => $"mount://{(IsGrenade ? GrenadeShelf.Id : GunShelf.Id)}/{PrefabPath}.prefab";
+	public string FullPrefabPath => $"mount://{GameMount.Id}/{PrefabPath}.prefab";
 	public string WorldModelPath => _host.FindModel( Weapon.WorldModel );
 
 	/// <summary>Whose soldiers have it in their hands when a match starts, or null when it's only found.</summary>

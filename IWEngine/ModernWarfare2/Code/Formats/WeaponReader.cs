@@ -5,7 +5,7 @@ using System.Linq;
 namespace ModernWarfareTwo.Formats;
 
 /// <summary>A gun as the game describes it: its models, animations, sounds and numbers. Times are in seconds.</summary>
-public sealed class ZoneWeapon
+public sealed record ZoneWeapon
 {
 	public string Name, Title;
 	/// <summary>The gun as its holder and as others see it, and the arms that hold it.</summary>
@@ -99,6 +99,32 @@ public sealed class ZoneWeapon
 
 	/// <summary>What a bullet does after some distance.</summary>
 	public float DamageAt( float distance ) => FarDamage > 0 && MaxRange > FullDamageRange ? Damage + (FarDamage - Damage) * Math.Clamp( (distance - FullDamageRange) / (MaxRange - FullDamageRange), 0, 1 ) : Damage;
+
+	/// <summary>Each is a weapon of its own, whatever its numbers are.</summary>
+	public bool Equals( ZoneWeapon other ) => ReferenceEquals( this, other );
+	public override int GetHashCode() => Name?.GetHashCode() ?? 0;
+
+	/// <summary>The same with what other versions of a gun have and the usual one hasn't. Its animations stay.</summary>
+	public ZoneWeapon With( string name, ZoneWeapon usual, params IEnumerable<ZoneWeapon> others )
+	{
+		var made = this with { Name = name };
+		foreach ( var other in others )
+		{
+			T pick<T>( Func<ZoneWeapon, T> of ) => EqualityComparer<T>.Default.Equals( of( made ), of( usual ) ) ? of( other ) : of( made );
+			made.HiddenBones = made.HiddenBones.Except( usual.HiddenBones.Except( other.HiddenBones ) ).Union( other.HiddenBones.Except( usual.HiddenBones ) ).ToArray();
+			(made.FireSound, made.FireSoundPlayer, made.LastShotSound) = (pick( x => x.FireSound ), pick( x => x.FireSoundPlayer ), pick( x => x.LastShotSound ));
+			(made.LoopSound, made.LoopSoundPlayer, made.StopSound, made.StopSoundPlayer) = (pick( x => x.LoopSound ), pick( x => x.LoopSoundPlayer ), pick( x => x.StopSound ), pick( x => x.StopSoundPlayer ));
+			(made.ViewFlash, made.WorldFlash, made.Silenced) = (pick( x => x.ViewFlash ), pick( x => x.WorldFlash ), pick( x => x.Silenced ));
+			(made.ClipSize, made.StartAmmo, made.MaxAmmo, made.FireTime) = (pick( x => x.ClipSize ), pick( x => x.StartAmmo ), pick( x => x.MaxAmmo ), pick( x => x.FireTime ));
+			(made.Damage, made.FarDamage, made.FullDamageRange, made.MaxRange) = (pick( x => x.Damage ), pick( x => x.FarDamage ), pick( x => x.FullDamageRange ), pick( x => x.MaxRange ));
+			(made.Impact, made.Pierces) = (pick( x => x.Impact ), pick( x => x.Pierces ));
+			(made.AimFov, made.AimInTime, made.AimOutTime, made.AimSpread, made.Scope) = (pick( x => x.AimFov ), pick( x => x.AimInTime ), pick( x => x.AimOutTime ), pick( x => x.AimSpread ), pick( x => x.Scope ));
+			(made.HipKick, made.AimKick, made.HipSpreadMin, made.HipSpreadMax) = (pick( x => x.HipKick ), pick( x => x.AimKick ), pick( x => x.HipSpreadMin ), pick( x => x.HipSpreadMax ));
+			(made.ReticleCenter, made.ReticleSide, made.ReticleCenterSize, made.ReticleSideSize) = (pick( x => x.ReticleCenter ), pick( x => x.ReticleSide ), pick( x => x.ReticleCenterSize ), pick( x => x.ReticleSideSize ));
+			(made.PiercesArmor, made.Thermal) = (pick( x => x.PiercesArmor ), pick( x => x.Thermal ));
+		}
+		return made;
+	}
 }
 
 static class WeaponReader

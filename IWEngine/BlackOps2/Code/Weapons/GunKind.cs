@@ -140,8 +140,10 @@ sealed partial class GunKind
 		context.Add( ResourceType.GameResource, $"{Path( "ammo" )}.ammo", new AmmoLoader( this ) );
 		if ( Weapon.Icon is not null ) context.Add( ResourceType.Texture, Path( "icon" ), new ImageLoader( Weapon.Icon ) );
 		if ( Weapon.Scope is not null ) context.Add( ResourceType.Texture, Path( "scope" ), new ImageLoader( Weapon.Scope ) );
-		// The spawn menu shows those of the shelves. This one is for the rounds, and for what was saved before there were any
-		context.Add( ResourceType.PrefabFile, PrefabPath, new GunPrefab( this ) );
+		var prefab = new GunPrefab( this );
+		// Sandbox lists everything with this tag on the game's page of its weapons
+		if ( !IsCharge ) prefab.Tags.Add( "weapon" );
+		context.Add( ResourceType.PrefabFile, PrefabPath, prefab );
 	}
 
 	/// <summary>Load everything that the first-person view needs without holding up the game.</summary>

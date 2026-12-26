@@ -76,6 +76,7 @@ public sealed class GameMount : BaseGameMount
 			foreach ( var gun in _guns.Values.Concat( _blades.Values ) ) gun.Register( context, this, _arms, _texts );
 		Box?.Register( context, this );
 		Monkey?.Register( context, this );
+		SupplyPrefab.Register( context, this );
 		MachinePrefab.Register( context, this );
 		HudPicture.Register( context, this );
 		context.Add( ResourceType.Scene, TestMap.MapPath, new TestMap() );

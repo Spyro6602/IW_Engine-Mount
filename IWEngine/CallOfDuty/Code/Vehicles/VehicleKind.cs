@@ -27,7 +27,7 @@ sealed class VehicleKind
 	public bool IsTank => File.HasTreads;
 	public bool IsFixed => File.IsFixed;
 	public string PrefabPath => $"vehicles/{Id}";
-	public string FullPrefabPath => $"mount://{VehicleShelf.Id}/{PrefabPath}.prefab";
+	public string FullPrefabPath => $"mount://{GameMount.Id}/{PrefabPath}.prefab";
 
 	static VehicleKind[] Known =>
 	[

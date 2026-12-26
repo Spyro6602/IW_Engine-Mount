@@ -147,7 +147,10 @@ public sealed class GunView : BaseWeaponModel
 				if ( done ) Play( GunAction.Fire );
 				break;
 			// Pump guns and bolt action rifles load the next round once they've fired
-			case GunAction.Fire or GunAction.AimedFire when _kind.Weapon.BoltAction && _time >= _kind.Weapon.FireTime:
+			// The shot itself can be over a bit sooner
+			case GunAction.Fire or GunAction.AimedFire when _kind.Weapon.BoltAction && _time < _kind.Weapon.FireTime:
+				break;
+			case GunAction.Fire or GunAction.AimedFire when _kind.Weapon.BoltAction:
 				if ( _gun.IsAiming ? PlayAny( GunAction.AimedRechamber, GunAction.Rechamber ) : Play( GunAction.Rechamber ) ) Eject();
 				else if ( done ) Rest();
 				break;

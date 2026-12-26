@@ -14,7 +14,7 @@ sealed record Kit( string Gun, string Extra, string Side, string SideExtra, stri
 	public static string[] Guns => GunKind.Choices.Select( x => x[..^3] ).ToArray();
 	public static string[] Pistols => ["beretta", "usp", "colt45", "deserteagle", "deserteaglegold"];
 	public static string[] Grenades => [Flash, "concussion_grenade", Smoke];
-	static string[] AllExtras => ["reflex", "silencer", "acog", Grip, Launcher];
+	internal static string[] AllExtras => ["reflex", "silencer", "acog", Grip, Launcher];
 
 	internal static string FullName( string gun, string extra ) => extra == None ? $"{gun}_mp" : $"{gun}_{extra}_mp";
 	public string MainGun => FullName( Gun, Extra );
@@ -23,11 +23,20 @@ sealed record Kit( string Gun, string Extra, string Side, string SideExtra, stri
 	public string[] Perks => [One, Two, Three];
 	public string Text => string.Join( ',', Gun, Extra, Side, SideExtra, Special, One, Two, Three, Camo, SideCamo );
 
-	/// <summary>The name of a gun without its attachment, and that.</summary>
+	/// <summary>One name for all that is on a gun.</summary>
+	internal static string Join( params IEnumerable<string> extras ) => AllExtras.Where( extras.Contains ).ToArray() is { Length: > 0 } some ? string.Join( '_', some ) : None;
+	/// <summary>What is on a gun, one by one.</summary>
+	internal static string[] ExtraList( string extra ) => extra is null or None ? [] : extra.Split( '_' );
+	/// <summary>Whether two attachments can be on a gun together: there's one place for a sight, and one below the barrel.</summary>
+	internal static bool Fits( string one, string other ) => one != other && !(one is "reflex" or "acog" && other is "reflex" or "acog") && !(TakesPerk( one ) && TakesPerk( other ));
+
+	/// <summary>The name of a gun without its attachments, and those.</summary>
 	internal static (string Gun, string Extra) Split( string name )
 	{
 		var plain = name?.EndsWith( "_mp" ) == true ? name[..^3] : name ?? "";
-		return AllExtras.FirstOrDefault( x => plain.EndsWith( $"_{x}" ) ) is { } extra && Mount?.GetGun( FullName( plain[..^(extra.Length + 1)], None ) ) is not null ? (plain[..^(extra.Length + 1)], extra) : (plain, None);
+		var gun = plain;
+		while ( AllExtras.FirstOrDefault( x => gun.EndsWith( $"_{x}" ) ) is { } extra ) gun = gun[..^(extra.Length + 1)];
+		return gun != plain && Mount?.GetGun( FullName( gun, None ) ) is not null ? (gun, plain[(gun.Length + 1)..]) : (plain, None);
 	}
 
 	/// <summary>What fits on a gun.</summary>
