@@ -15,16 +15,28 @@ internal static class Geometry
 		[VertexLayout.Color] public Color32 Color;
 	}
 
-	[StructLayout( LayoutKind.Sequential )]
-	struct SkinnedVertex
+	[StructLayout( LayoutKind.Sequential, Pack = 4 )]
+	struct SkinnedVertex4( Vertex vertex, ulong bones, ulong weights )
 	{
-		[VertexLayout.Position] public Vector3 Position;
-		[VertexLayout.Normal] public Vector3 Normal;
-		[VertexLayout.Tangent] public Vector4 Tangent;
-		[VertexLayout.TexCoord] public Vector2 UV;
-		[VertexLayout.Color] public Color32 Color;
-		[VertexLayout.BlendIndices] public Color32 Bones;
-		[VertexLayout.BlendWeight] public Color32 Weights;
+		[VertexLayout.Position] public Vector3 Position = vertex.Position;
+		[VertexLayout.Normal] public Vector3 Normal = vertex.Normal;
+		[VertexLayout.Tangent] public Vector4 Tangent = vertex.Tangent;
+		[VertexLayout.TexCoord] public Vector2 UV = vertex.UV;
+		[VertexLayout.Color] public Color32 Color = vertex.Color;
+		[VertexLayout.BlendIndices] public Color32 Bones = new( (uint)bones );
+		[VertexLayout.BlendWeight] public Color32 Weights = new( (uint)weights );
+	}
+
+	[StructLayout( LayoutKind.Sequential, Pack = 4 )]
+	struct SkinnedVertex8( Vertex vertex, ulong bones, ulong weights )
+	{
+		[VertexLayout.Position] public Vector3 Position = vertex.Position;
+		[VertexLayout.Normal] public Vector3 Normal = vertex.Normal;
+		[VertexLayout.Tangent] public Vector4 Tangent = vertex.Tangent;
+		[VertexLayout.TexCoord] public Vector2 UV = vertex.UV;
+		[VertexLayout.Color] public Color32 Color = vertex.Color;
+		[VertexLayout.BlendIndices] public ulong Bones = bones;
+		[VertexLayout.BlendWeight] public ulong Weights = weights;
 	}
 
 	public static Mesh Create( MeshData.Lod lod, MeshData.Section section, MeshData.Bone[] bones, Material material )
@@ -44,22 +56,22 @@ internal static class Geometry
 		}
 		else
 		{
-			using var buffer = new PooledBuffer<SkinnedVertex>();
-			var vertices = buffer.Rent( section.VertexCount );
+			bool packed = lod.Influences == 8;
+			using var four = packed ? null : new PooledBuffer<SkinnedVertex4>();
+			using var eight = packed ? new PooledBuffer<SkinnedVertex8>() : null;
+			var vertices = four?.Rent( section.VertexCount );
+			var vertices8 = eight?.Rent( section.VertexCount );
 			for ( int j = 0; j < section.VertexCount; j++ )
 			{
 				int index = section.FirstVertex + j;
 				var v = Read( lod, index );
 				bounds = bounds.AddPoint( v.Position );
-				ref var vertex = ref vertices[j];
-				vertex.Position = v.Position;
-				vertex.Normal = v.Normal;
-				vertex.Tangent = v.Tangent;
-				vertex.UV = v.UV;
-				vertex.Color = v.Color;
-				Skin( lod, section, index, bones, ref vertex );
+				var (joints, weights) = Skin( lod, section, index, bones, v.Position );
+				if ( packed ) vertices8[j] = new( v, joints, weights );
+				else vertices[j] = new( v, joints, weights );
 			}
-			mesh.CreateVertexBuffer( section.VertexCount, buffer.Span );
+			if ( packed ) mesh.CreateVertexBuffer( section.VertexCount, eight.Span );
+			else mesh.CreateVertexBuffer( section.VertexCount, four.Span );
 			if ( lod.Morphs is not null )
 			{
 				using var deltas = new PooledBuffer<MorphDelta>();
@@ -141,49 +153,34 @@ internal static class Geometry
 		// Reflecting Y already converts Unreal's clockwise winding.
 	}
 
-	// ModelBuilder consumes four influences. Retain the strongest and normalize to exactly 255.
-	static void Skin( MeshData.Lod lod, MeshData.Section section, int i, MeshData.Bone[] bones, ref SkinnedVertex vertex )
+	// Map the section palette to skeleton indices and normalize the packed weights to exactly 255.
+	static (ulong Bones, ulong Weights) Skin( MeshData.Lod lod, MeshData.Section section, int i, MeshData.Bone[] bones, Vector3 position )
 	{
 		int count = lod.Influences;
-		var ids = lod.Weights.Span.Slice( i * count * 2, count );
-		var values = lod.Weights.Span.Slice( i * count * 2 + count, count );
-		Span<byte> mapped = stackalloc byte[4];
-		Span<byte> w = stackalloc byte[4];
-		for ( int j = 0; j < 4; j++ )
-		{
-			w[j] = values[j];
-			mapped[j] = w[j] == 0 ? (byte)0 : checked((byte)section.Bones[ids[j]]);
-		}
-		for ( int j = 4; j < count; j++ )
+		var row = lod.Weights.Span.Slice( i * count * 2, count * 2 );
+		var values = row[count..];
+		int total = 0;
+		foreach ( byte value in values ) total += value;
+		if ( total == 0 ) throw new InvalidDataException( "Unweighted skin point." );
+
+		ulong joints = 0, weights = 0;
+		int sum = 0, previous = 0;
+		for ( int j = 0; j < count; ++j )
 		{
 			if ( values[j] == 0 ) continue;
-			int least = 0;
-			for ( int k = 1; k < 4; k++ )
-				if ( w[k] < w[least] ) least = k;
-			if ( values[j] <= w[least] ) continue;
-			w[least] = values[j];
-			mapped[least] = checked((byte)section.Bones[ids[j]]);
+			sum += values[j];
+			int next = total == 255 ? sum : (sum * 255 + total / 2) / total;
+			int weight = next - previous;
+			previous = next;
+			if ( weight == 0 ) continue;
+
+			byte joint = checked((byte)section.Bones[row[j]]);
+			joints |= (ulong)joint << (8 * j);
+			weights |= (ulong)weight << (8 * j);
+			ref var bone = ref bones[joint];
+			bone.Bounds = bone.Bounds.AddPoint( bone.Bind.PointToLocal( position ) );
 		}
 
-		int total = w[0] + w[1] + w[2] + w[3];
-		if ( total != 255 )
-		{
-			int sum = 0, previous = 0;
-			for ( int j = 0; j < 4; j++ )
-			{
-				sum += w[j];
-				int next = (sum * 255 + total / 2) / total;
-				w[j] = (byte)(next - previous);
-				previous = next;
-			}
-		}
-		for ( int j = 0; j < 4; j++ )
-		{
-			if ( w[j] == 0 ) continue;
-			ref var bone = ref bones[mapped[j]];
-			bone.Bounds = bone.Bounds.AddPoint( bone.Bind.PointToLocal( vertex.Position ) );
-		}
-		vertex.Bones = new( mapped[0], mapped[1], mapped[2], mapped[3] );
-		vertex.Weights = new( w[0], w[1], w[2], w[3] );
+		return (joints, weights);
 	}
 }
