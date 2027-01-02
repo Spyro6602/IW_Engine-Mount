@@ -8,7 +8,8 @@ internal static partial class BloodEffects
 		if ( color == Npc.BloodColor.None || !Npc.HitStudioModel( info ) || damage < 1 ) return;
 
 		var direction = (info.Position - info.Origin).Normal;
-		Spray( color, info.Position, (int)damage );
+		var ident = victim.GetComponent<Npc>()?.ContentMount?.Ident ?? "hl1";
+		Spray( color, info.Position, (int)damage, ident );
 		var tags = info.Tags;
 		if ( !(tags.Has( "bullet" ) || tags.Has( "slash" ) || tags.Has( "melee" ) || tags.Has( "club" )
 			|| tags.Has( "crush" ) || tags.Has( "blast" ) || tags.Has( "explosion" ) || tags.Has( "mortar" )) ) return;

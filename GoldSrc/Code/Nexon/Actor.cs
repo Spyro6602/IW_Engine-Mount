@@ -3,9 +3,9 @@ using GoldSrc.HalfLife;
 namespace GoldSrc.Nexon;
 
 [Title( "Counter-Strike Nexon NPC" )]
-public class Actor : Npc
+public partial class Actor : Npc
 {
-	internal NexonActor Data => (Sandbox.Mounting.Directory.Get( "csnz" ) as NexonMount)?.Actors.GetValueOrDefault( ClassName ?? "" );
+	internal NexonActor Data => ((ContentMount ?? Sandbox.Mounting.Directory.Get( "csnz" )) as NexonMount)?.Actors.GetValueOrDefault( ClassName ?? "" );
 	internal override NpcDefinitionAttribute Definition => Data?.Definition;
 	internal override NpcSounds Sounds => Data?.Sounds ?? base.Sounds;
 	internal override float? AttackInterval => Data?.AttackInterval;
@@ -15,6 +15,11 @@ public class Actor : Npc
 
 	internal override void PlaySequenceSound( NpcAudio audio, int id, string options )
 	{
+		if ( id == 5010 )
+		{
+			NpcAudio.Play( audio.Find( options ), WorldPosition );
+			return;
+		}
 		if ( id == 5009 )
 		{
 			var position = Renderer.GetAttachment( "attachment1" )?.Position ?? Renderer.WorldPosition;

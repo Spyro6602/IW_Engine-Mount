@@ -13,6 +13,7 @@ public partial class Npc : Maps.MapNpc
 	protected const int Idle = 1, Walk = 3, Run = 4, Fly = 5, Swim = 6, Flinch = 26, BigFlinch = 27, Ranged = 28, Melee = 30;
 
 	[Property] public string ModelPath { get; set; }
+	internal GameMount ContentMount { get; private set; }
 	[Property] public string ProjectilePath { get; set; }
 	[Property] public int Body { get; set; }
 	[Property] public int Skin { get; set; }
@@ -110,6 +111,7 @@ public partial class Npc : Maps.MapNpc
 				return;
 
 			loader.EnsureNpcAnimations();
+			ContentMount = goldSrc;
 			_audio = goldSrc.NpcAudio;
 			Renderer.Model = model;
 			OnModelLoaded( loader );

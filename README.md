@@ -8,7 +8,7 @@ See the full [Mount API docs](https://sbox.game/dev/doc/game-mounts/) to learn m
 
 ## Supported games
 
-**We support 62 of the 152,290 games released on Steam. Only 152,228 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
+**We support 59 of the 152,290 games released on Steam. Only 152,231 to go.** ([SteamDB, 4 December 2026](https://steamdb.info/stats/releases/))
 
 ✅ supported · ⚠️ partial · ❌ not supported · ➖ not applicable · ❔ unverified
 
@@ -135,6 +135,12 @@ Games are ordered within each engine by the share of applicable features support
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [POSTAL 2 (+ Paradise Lost and Share the Pain)](https://store.steampowered.com/app/223470) | `postal2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+### Unreal Engine 3
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Monday Night Combat](https://store.steampowered.com/app/63200) | `mondaynightcombat` | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ |
 
 ### Unreal Engine 5
 

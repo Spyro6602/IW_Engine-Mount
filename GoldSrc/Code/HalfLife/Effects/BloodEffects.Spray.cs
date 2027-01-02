@@ -5,12 +5,19 @@ internal static partial class BloodEffects
 	static readonly TagSet SpatterIgnore = new( ["npc", "player", "playercontroller", "ragdoll", "debris", "trigger"] );
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	internal static void Spray( Npc.BloodColor color, Vector3 point, int damage )
+	internal static void Spray( Npc.BloodColor color, Vector3 point, int damage, string ident = "hl1" )
 	{
-		if ( Sandbox.Mounting.Directory.Get( "hl1" ) is not HalfLifeMount mount ) return;
+		var mount = Sandbox.Mounting.Directory.Get( ident ) as GameMount;
+		var mist = mount?.GetIndexedSprite( "bloodspray" );
+		if ( mist == null && ident != "hl1" && Sandbox.Mounting.Directory.Get( "hl1" ) is GameMount fallback )
+		{
+			mount = fallback;
+			mist = mount.GetIndexedSprite( "bloodspray" );
+		}
+		if ( mount == null ) return;
 		var size = System.Math.Clamp( damage * (Connection.All.Count > 1 ? 2 : 1) / 10, 3, 16 );
 		var shade = (int)color + Game.Random.Int( 1, 3 );
-		if ( mount.GetIndexedSprite( "bloodspray" ) is { } mist )
+		if ( mist != null )
 		{
 			var go = new GameObject( false, "Blood spray" );
 			go.NetworkMode = NetworkMode.Never;

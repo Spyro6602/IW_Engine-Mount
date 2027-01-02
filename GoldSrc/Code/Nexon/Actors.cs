@@ -7,7 +7,7 @@ using GoldSrc.HalfLife;
 
 namespace GoldSrc.Nexon;
 
-internal sealed record NexonActor( NpcDefinitionAttribute Definition, float? SightRange, float AttackInterval, float Armor, Color? Tint = null, NpcSounds Sounds = null, int[] IdleSequences = null, int TalkSequence = -1, int Team = 0, string HeldModel = null, float? OriginHeight = null, int AnimationType = 0, string BehaviorTree = null );
+internal sealed record NexonActor( NpcDefinitionAttribute Definition, float? SightRange, float AttackInterval, float Armor, Color? Tint = null, NpcSounds Sounds = null, int[] IdleSequences = null, int TalkSequence = -1, int Team = 0, string HeldModel = null, float? OriginHeight = null, int AnimationType = 0, string BehaviorTree = null, ZombieSkill Skill = ZombieSkill.None, string Sidearm = null );
 
 public sealed partial class NexonMount
 {
@@ -125,6 +125,7 @@ public sealed partial class NexonMount
 				actorType = row[2] == "Shelter_Normal" ? typeof( StudioZombie ) : typeof( RushingZombie );
 			}
 			else if ( row[2] == "Boss_ProtoPhobos" ) actorType = typeof( ProtoPhobos );
+			else if ( row[2] is "ChinaMonster" or "HooliganMelee" ) def.StrikeEvents = [5012];
 			else if ( row[2] == "A101AR" )
 			{
 				def.Attack = NpcAttack.Bullet;
@@ -193,22 +194,28 @@ public sealed partial class NexonMount
 			var name = profile.PanelName.ToLowerInvariant();
 			var relative = $"models/player/{name}/{name}.mdl";
 			if ( FindFile( relative ) is not { } model ) continue;
-			var handgun = profile.TeamID switch { 1 => "glock18", 2 => "usp", _ => null };
-			if ( handgun is null || FindFile( $"models/p_{handgun}.mdl" ) is not { } weapon ) continue;
-			// Partner stats increase player health and weapon movement speed by a percentage.
-			var health = 100 + profile.Health;
-			var speed = MathF.Min( 320, 250 * (1 + profile.Speed / 100) );
-			var def = new NpcDefinitionAttribute( $"partner_{profile.ModelID}", relative, MonsterClass.PlayerAlly, health, 16, 72, speed )
-			{
-				Attack = NpcAttack.Bullet, Range = 1000, Damage = handgun == "usp" ? 34 : 25,
-				IdleSequence = "ref_aim_onehanded", AttackSequence = "ref_shoot_onehanded", StrikeEvents = [5001]
-			};
-			var sounds = new NpcSounds( Attack: handgun == "usp" ? "weapons/usp_unsil-1.wav" : "weapons/glock18-1.wav" );
-			Add( context, model, profile.BtnName.TrimStart( '#' ), new( def, null, 0, 0, Sounds: sounds, Team: profile.TeamID, HeldModel: weapon ), 0, 0, typeof( Partner ) );
+			AddPartner( context, $"partner_{profile.ModelID}", model, relative, profile.BtnName.TrimStart( '#' ), profile.TeamID,
+				100 + profile.Health, MathF.Min( 320, 250 * (1 + profile.Speed / 100) ) );
 		}
 
 		AddScenario( context, Rows( "maps/zbs_zt_zsh_shelter.csv" ), "shelter" );
 		AddScenario( context, bosses, "scenario" );
+		AddModeActors( context, Add, AddPartner );
+
+		void AddPartner( MountContext mount, string id, string model, string relative, string name, int team, float health, float speed )
+		{
+			var rifle = team == 1 ? "ak47" : "m4a1";
+			var sidearm = team == 1 ? "glock18" : "usp";
+			var primary = FindFile( $"models/p_{rifle}.mdl" );
+			var side = FindFile( $"models/p_{sidearm}.mdl" );
+			if ( primary is null && side is null ) return;
+			var def = new NpcDefinitionAttribute( id, relative, MonsterClass.PlayerAlly, health, 16, 72, speed )
+			{
+				Attack = NpcAttack.Bullet, Range = 1600, Damage = team == 1 ? 36 : 33,
+				IdleSequence = "ref_aim_rifle", AttackSequence = "ref_shoot_rifle", StrikeEvents = [5001]
+			};
+			Add( mount, model, name, new( def, null, 0.12f, 0, Sounds: Partner.Radio, Team: team, HeldModel: primary, Sidearm: side ), 0, 0, typeof( Partner ) );
+		}
 
 		void AddScenario( MountContext mount, IEnumerable<string[]> rows, string prefix )
 		{
@@ -224,13 +231,15 @@ public sealed partial class NexonMount
 
 				float Number( int column ) => float.Parse( row[column], CultureInfo.InvariantCulture );
 				var kraken = appearance is "krakenbody" or "kraken_tentacle";
-				var (radius, height, originHeight) = kraken ? (140, 300, (float?)0) : (16, 72, null);
+				var boss = !kraken && (prefix == "scenario" || appearance.StartsWith( "zbs_bossl_" ));
+				bool flying = appearance == "zbs_bossl_big06";
+				var (radius, height, originHeight) = kraken ? (140, 300, (float?)0) : boss ? (55, 160, null) : (16, 72, null);
 				var def = new NpcDefinitionAttribute( $"{prefix}_{row[0]}", relative, MonsterClass.AlienMonster, Number( 5 ), radius, height, Number( 7 ) )
 				{
 					// The Kraken body attacks through encounter phases and has no standalone melee strike.
-					Attack = appearance != "krakenbody" && Number( 2 ) > 0 && Number( 3 ) > 0 ? NpcAttack.Melee : NpcAttack.None,
-					Damage = Number( 2 ), Range = Number( 3 ),
-					Movement = Number( 7 ) > 0 ? NpcMovement.Ground : NpcMovement.Stationary,
+					Attack = boss || (appearance != "krakenbody" && Number( 2 ) > 0 && Number( 3 ) > 0) ? NpcAttack.Melee : NpcAttack.None,
+					Damage = boss ? 35 : Number( 2 ), Range = boss ? 230 : Number( 3 ),
+					Movement = flying ? NpcMovement.Flying : Number( 7 ) > 0 ? NpcMovement.Ground : NpcMovement.Stationary,
 					IdleSequence = appearance switch { "krakenbody" => "idle", "kraken_tentacle" => "idleA", _ => "zbs_idle1" },
 					AttackSequence = appearance == "kraken_tentacle" ? "smash" : "zbs_attack_walk"
 				};
@@ -238,8 +247,19 @@ public sealed partial class NexonMount
 				var tint = new Color( byte.Parse( rgb[0] ) / 255f, byte.Parse( rgb[1] ) / 255f, byte.Parse( rgb[2] ) / 255f );
 				var title = row.Length > 18 ? names.GetValueOrDefault( BossTitleKey( row[18] ), row[18].Replace( '_', ' ' ).ToTitleCase() )
 					: $"{appearance.Replace( '_', ' ' ).ToTitleCase()} (Shelter {row[0]})";
-				var actorType = kraken ? typeof( Kraken ) : typeof( ScenarioZombie );
-				Add( mount, model, title, new( def, null, Number( 4 ), Number( 6 ), tint, OriginHeight: originHeight ), 0, 0, actorType );
+				// The devtest table names the encounters rather than the models in these slots.
+				title = appearance switch
+				{
+					"zbs_bossl_big02" => "Oberon",
+					"zbs_bossl_big03" => "Blue Dione",
+					_ => title
+				};
+				var skill = boss || kraken ? ZombieSkill.None : ScenarioZombie.SkillFor( appearance, (int)Number( 10 ) );
+				var sounds = boss || kraken ? null : ScenarioZombie.Voices( appearance );
+				var actorType = kraken ? typeof( Kraken ) : appearance == "zbs_bossl_big01" ? typeof( ProtoPhobos )
+					: boss ? typeof( ScenarioBoss ) : typeof( ScenarioZombie );
+				Add( mount, model, title, new( def, null, boss ? 2 : Number( 4 ), Number( 6 ), tint, sounds,
+					OriginHeight: originHeight, Skill: skill ), 0, 0, actorType );
 			}
 		}
 
@@ -256,6 +276,7 @@ public sealed partial class NexonMount
 		void Add( MountContext mount, string model, string key, NexonActor data, int body, int skin, Type type = null )
 		{
 			var def = data.Definition;
+			if ( type != typeof( PlagueTurret ) && def.Classification != MonsterClass.Machine ) def.Blood = Npc.BloodColor.Red;
 			Actors.Add( def.ClassName, data );
 			registry.AddModel( def.Model, def );
 			var projectile = def.ProjectileModel is { } path ? FindFile( path ) : null;

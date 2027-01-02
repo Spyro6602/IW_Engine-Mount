@@ -1,10 +1,10 @@
 namespace GoldSrc.Nexon;
 
-public sealed class ScenarioZombie : StudioMonster
+public sealed partial class ScenarioZombie : StudioMonster
 {
 	const string WalkAttack = "zbs_attack_walk", Run1 = "zbs_attack1_run", Run2 = "zbs_attack2_run";
 
-	internal override string[] ExtraActions => [Run1, Run2];
+	internal override string[] ExtraActions => [Run1, Run2, SkillSequence];
 
 	float _standaloneReach;
 
@@ -43,5 +43,12 @@ public sealed class ScenarioZombie : StudioMonster
 		AdvanceAction(); // The hit lands when the zombie starts the swing.
 	}
 
-	internal override float[] StrikeTimes( StudioSequence attack ) => attack.Name is WalkAttack or Run1 or Run2 ? [0] : base.StrikeTimes( attack );
+	internal override float[] StrikeTimes( StudioSequence attack ) => attack.Name switch
+	{
+		WalkAttack or Run1 or Run2 => [0],
+		"zbs_skill_idle" => [6 / attack.Description.Fps],
+		"zbs_skill1_idle" => [0.4f],
+		"skill1" or "zbs_jump" => [0.12f],
+		_ => base.StrikeTimes( attack )
+	};
 }
