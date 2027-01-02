@@ -10,6 +10,33 @@ public sealed class Mount : GameMount
 	protected override int PackageVersion => 638;
 	internal override float Scale => 1f / 2.54f;
 
+	protected override void RegisterMaps( MountContext context, BaseFileSystem source, int version )
+	{
+		const string directory = "HostileGame/CookedOriginal/Maps";
+		foreach ( var file in source.FindFile( directory, "*.hmap" ) )
+		{
+			string name = Path.GetFileNameWithoutExtension( file );
+			string title = name switch
+			{
+				"DLC1_AmmoMule" => "AmmoMule Arena",
+				"DLC1_Grenade3" => "Grenade III Arena",
+				"DLC1_LazerRazor" => "LazeRazor Arena",
+				"DLC1_Sprintz" => "Sprintz Arena",
+				"DLC1_Spunky" => "Spunky Cola Arena",
+				"DLC1_SteelPeel" => "Steel Peel Arena",
+				"DLC1_Survivitol" => "Survivitol Arena",
+				"DLC2_UncleTullys" => "Uncle Tully's Funland",
+				"HappyValentines" => "Happy Valentine's Day",
+				"HostileEntry" => "Entry",
+				"HostileLobby" => "Lobby",
+				_ => name
+			};
+			var map = new Arena( source, $"{directory}/{file}", version, title );
+			if ( name is "HostileEntry" or "HostileLobby" or "HappyValentines" ) map.Flags = ResourceFlags.DeveloperOnly;
+			context.Add( ResourceType.Scene, $"maps/{name}", map );
+		}
+	}
+
 	protected override bool IncludePackage( string name )
 	{
 		if ( name.Contains( "Effects", StringComparison.OrdinalIgnoreCase ) ) return false;
@@ -17,7 +44,7 @@ public sealed class Mount : GameMount
 			or "HSupportAnim" or "HTankAnim" or "HPitGirlAnim" or "HMascotAnim" or "HDLC1levelAnim" or "HAnimMenu" or "HAnimTutorial"
 			|| name.StartsWith( "HW", StringComparison.Ordinal ) || name.StartsWith( "HFodder", StringComparison.Ordinal )
 			|| name.StartsWith( "HDeco", StringComparison.Ordinal ) || name.EndsWith( "Class", StringComparison.Ordinal )
-			|| name is "Haddons" or "Haddons_Textures" or "HBuildcover" or "HChar_All" or "HConstruction" or "HDLC1" or "HDLC2"
+			|| name is "Haddons" or "Haddons_Textures" or "HBuildcover" or "HChar_All" or "HConstruction" or "HCrowd" or "HDLC1" or "HDLC2"
 			or "HD1_Deco_Signs" or "HExplosive" or "HFireBase" or "HGearCrimson" or "HGearRetro" or "HGrenade"
 			or "HHazards" or "HJuicebotAnim" or "HPowerCore" or "HPRocket" or "HShared" or "HTraps"
 			or "HTurrets" or "HVendingMachines" or "HVerySerious";
@@ -26,6 +53,7 @@ public sealed class Mount : GameMount
 	protected override bool IncludeModel( string package, string name, bool skeletal )
 	{
 		// Leave out level shells, particle geometry, placeholders and obsolete character rigs.
+		if ( package == "HCrowd" ) return false;
 		if ( package == "HWMunitions" && name is not ("S_Hpickup_juicebot" or "sk_HweapMunitions") ) return false;
 		if ( skeletal )
 			return name is not ("sk_mnc" or "sk_Pickup" or "sk_PHYdummy" or "sk_test" or "sk_HWeapBat" or "sk_fodder_heavy(OLD)" or "sk_fodder_heavy"
