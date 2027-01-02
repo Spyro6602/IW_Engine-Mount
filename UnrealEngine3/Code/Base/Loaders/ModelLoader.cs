@@ -15,8 +15,6 @@ internal sealed partial class ModelLoader( Package package, int id, bool skeleta
 		[VertexLayout.BlendWeight] public Color32 Weights;
 	}
 
-	readonly record struct Section( int Material, int First, int Count, int Start, int End );
-
 	protected override object Load()
 	{
 		using var source = new PooledBuffer<byte>();
@@ -29,13 +27,7 @@ internal sealed partial class ModelLoader( Package package, int id, bool skeleta
 		return builder.Create();
 	}
 
-	static Vector3 Direction( ref Reader r )
-	{
-		var result = new Vector3( r.Byte() - 127.5f, 127.5f - r.Byte(), r.Byte() - 127.5f );
-		return result.Normal;
-	}
-
-	void AddSection( ModelBuilder builder, Section section, ReadOnlySpan<byte> indices, Span<Vertex> vertices, PooledBuffer<int> buffer )
+	void AddSection( ModelBuilder builder, MeshSection section, ReadOnlySpan<byte> indices, Span<Vertex> vertices, PooledBuffer<int> buffer )
 	{
 		if ( section.Count == 0 ) return;
 		buffer.Rent( section.Count );
@@ -61,36 +53,8 @@ internal sealed partial class ModelLoader( Package package, int id, bool skeleta
 
 	void ReadStatic( ModelBuilder builder, ref Reader r )
 	{
-		int body = r.Int();
-		r.Array( 32 ); // Collision tree
-		r.Array( 8 );
-		r.Skip( 4 );
-		if ( r.Int() < 1 ) throw new InvalidDataException( "Missing static mesh LOD" );
-		r.Skip( 16 ); // Stripped source triangles
-
-		var sections = new Section[r.Int()];
-		for ( int i = 0; i < sections.Length; i++ )
-		{
-			int material = r.Int();
-			r.Skip( 12 );
-			sections[i] = new( material, r.Int(), checked(r.Int() * 3), r.Int(), r.Int() );
-			r.Skip( 4 ); // Material slot
-			r.Skip( checked(r.Int() * 8 + 1) ); // Fragment ranges and platform flag
-		}
-
-		r.Skip( 8 );
-		var positions = new Reader( r.Array( 12 ) );
-		r.Skip( 4 ); // UV count
-		int stride = r.Int();
-		r.Skip( 4 );
-		bool full = r.Int() != 0;
-		var attributes = r.Array( stride );
-		r.Skip( 8 );
-		r.Array( 4 ); // Vertex colors
-		r.Array( 4 ); // Shadow volume data
-		int count = r.Int();
-		var indices = r.Array( 2 );
-
+		var mesh = new StaticMesh( r );
+		int count = mesh.Count;
 		using var points = new PooledBuffer<Vector3>();
 		using var vertices = new PooledBuffer<Vertex>();
 		using var triangles = new PooledBuffer<int>();
@@ -99,24 +63,24 @@ internal sealed partial class ModelLoader( Package package, int id, bool skeleta
 		float scale = Host.Scale;
 		for ( int i = 0; i < count; i++ )
 		{
-			var data = new Reader( attributes[(i * stride)..] );
-			var tangent = Direction( ref data );
+			var data = mesh.Attributes( i );
+			var tangent = data.Direction();
 			data.Skip( 1 );
-			var normal = Direction( ref data );
+			var normal = data.Direction();
 			vertices.Span[i] = new Vertex
 			{
-				Position = points.Span[i] = positions.Vector() * scale,
+				Position = points.Span[i] = mesh.Position( i ) * scale,
 				Normal = normal,
 				Tangent = new( tangent, data.Byte() < 128 ? 1 : -1 ),
-				UV = full ? new( data.Float(), data.Float() ) : new( data.Half(), data.Half() )
+				UV = mesh.UV( ref data )
 			};
 		}
 
-		foreach ( var section in sections )
+		foreach ( var section in mesh.Sections )
 		{
 			if ( section.Count == 0 ) continue;
-			AddSection( builder, section, indices, vertices.Span.Slice( section.Start, section.End - section.Start + 1 ), triangles );
+			AddSection( builder, section, mesh.Indices, vertices.Span.Slice( section.Start, section.End - section.Start + 1 ), triangles );
 		}
-		Physics.AddProp( builder, package, body, points.Span, indices, scale );
+		Physics.AddProp( builder, package, mesh.Body, points.Span, mesh.Indices, scale );
 	}
 }

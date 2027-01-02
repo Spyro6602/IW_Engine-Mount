@@ -39,9 +39,12 @@ public abstract class GameMount : BaseGameMount
 
 		// Preview meshes can live in other packages. Resolve sets once all models exist.
 		AnimationSet.Register( this, context, sets );
+		RegisterMaps( context, files, PackageVersion );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
+
+	protected virtual void RegisterMaps( MountContext context, BaseFileSystem source, int version ) { }
 
 	protected override void Shutdown()
 	{

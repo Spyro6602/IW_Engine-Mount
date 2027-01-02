@@ -38,7 +38,7 @@ internal sealed partial class ModelLoader
 		var bones = ReadBones( ref r, scale );
 		r.Skip( 4 );
 		if ( r.Int() < 1 ) throw new InvalidDataException( "Missing skeletal mesh LOD" );
-		var sections = new Section[r.Int()];
+		var sections = new MeshSection[r.Int()];
 		for ( int i = 0; i < sections.Length; i++ )
 		{
 			int slot = r.Short(), chunk = r.Short();
@@ -75,11 +75,11 @@ internal sealed partial class ModelLoader
 				ref var data = ref rigidVertex ? ref rigid : ref soft;
 				var position = data.Vector() * scale;
 				if ( !ragdoll ) points.Span[pointCount++] = position;
-				var tangent = Direction( ref data );
+				var tangent = data.Direction();
 				data.Skip( 1 );
-				var bitangent = Direction( ref data );
+				var bitangent = data.Direction();
 				data.Skip( 1 );
-				var normal = Direction( ref data );
+				var normal = data.Direction();
 				data.Skip( 1 );
 				span[j] = new Vertex
 				{

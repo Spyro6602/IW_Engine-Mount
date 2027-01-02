@@ -7,6 +7,11 @@ internal sealed class TextureLoader( Package package, int id ) : ResourceLoader<
 	protected override object Load()
 	{
 		using var stream = package.Open();
+		return Read( package, id, stream, Path, true );
+	}
+
+	internal static Texture Read( Package package, int id, Stream stream, string path, bool streaming )
+	{
 		using var buffer = new PooledBuffer<byte>();
 		var reader = package.ReadHeader( stream, id, buffer );
 		string format = null;
@@ -45,7 +50,20 @@ internal sealed class TextureLoader( Package package, int id ) : ResourceLoader<
 			stream.Position += size + 8L; // Dimensions follow the payload
 		}
 
-		return Texture.Create( width, height, imageFormat ).WithName( Path ).WithMipSource( levels, ReadMips ).Finish();
+		var builder = Texture.Create( width, height, imageFormat ).WithName( path );
+		if ( streaming ) return builder.WithMipSource( levels, ReadMips ).Finish();
+
+		// A patched package is temporary. Upload its mip chain before releasing it.
+		using var pixels = new PooledBuffer<byte>();
+		using var compressed = new PooledBuffer<byte>();
+		var bytes = pixels.Rent( mips.Sum( x => x.Bytes ) );
+		int at = 0;
+		foreach ( var mip in mips )
+		{
+			Decode( stream, mip, pixels.Span.Slice( at, mip.Bytes ), compressed );
+			at += mip.Bytes;
+		}
+		return builder.WithMips( levels ).WithData( bytes, at ).Finish();
 
 		void ReadMips( TextureMipRequest request )
 		{
@@ -55,20 +73,25 @@ internal sealed class TextureLoader( Package package, int id ) : ResourceLoader<
 			{
 				var mip = mips[request[i].Level];
 				var output = request[i].Data;
-				if ( mip.Bytes != output.Length ) throw new InvalidDataException( "Invalid mip size" );
-				input.Position = mip.Offset;
-				if ( mip.Compressed )
-				{
-					scratch.Rent( mip.Size );
-					input.ReadExactly( scratch.Span );
-					Lzo.Decode( scratch.Span, output );
-				}
-				else input.ReadExactly( output );
-
-				// V8U8 stores signed tangent-space XY. Bias to two UNORM channels in place.
-				if ( imageFormat == ImageFormat.IA88 )
-					for ( int j = 0; j < output.Length; j++ ) output[j] ^= 128;
+				Decode( input, mip, output, scratch );
 			}
+		}
+
+		void Decode( Stream input, Mip mip, Span<byte> output, PooledBuffer<byte> scratch )
+		{
+			if ( mip.Bytes != output.Length ) throw new InvalidDataException( "Invalid mip size" );
+			input.Position = mip.Offset;
+			if ( mip.Compressed )
+			{
+				scratch.Rent( mip.Size );
+				input.ReadExactly( scratch.Span );
+				Lzo.Decode( scratch.Span, output );
+			}
+			else input.ReadExactly( output );
+
+			// V8U8 stores signed tangent-space XY. Bias to two UNORM channels in place.
+			if ( imageFormat == ImageFormat.IA88 )
+				for ( int j = 0; j < output.Length; j++ ) output[j] ^= 128;
 		}
 	}
 }

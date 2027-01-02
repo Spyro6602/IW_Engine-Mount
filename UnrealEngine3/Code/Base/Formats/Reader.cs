@@ -19,6 +19,7 @@ internal ref struct Reader( ReadOnlySpan<byte> data, Package package = null )
 	public int Int() => BinaryPrimitives.ReadInt32LittleEndian( Take( 4 ) );
 	public float Float() => BinaryPrimitives.ReadSingleLittleEndian( Take( 4 ) );
 	public float Half() => (float)BinaryPrimitives.ReadHalfLittleEndian( Take( 2 ) );
+	public Vector3 Direction() => new Vector3( Byte() - 127.5f, 127.5f - Byte(), Byte() - 127.5f ).Normal;
 	public Vector3 Vector() => new( Float(), -Float(), Float() );
 	public string Name() => package.Text( Int(), Int() );
 

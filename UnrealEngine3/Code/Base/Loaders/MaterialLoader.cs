@@ -15,27 +15,32 @@ internal sealed class MaterialLoader( Package package, int id ) : ResourceLoader
 
 	MaterialLoader Read( MaterialData data, PooledBuffer<byte> buffer )
 	{
-		var reader = package.Read( id, buffer );
+		int parent = Read( Host, package, package.Read( id, buffer ), data );
+		return parent == 0 ? null : Host.GetByPath( Host.MaterialPath( package, parent ) ) as MaterialLoader;
+	}
+
+	internal static int Read( GameMount host, Package package, Reader reader, MaterialData data )
+	{
 		int parent = 0;
 		while ( reader.Property( out var key, out var value ) )
 		{
 			if ( key.SequenceEqual( "Parent"u8 ) ) parent = value.Int();
-			else if ( key.SequenceEqual( "TextureParameterValues"u8 ) ) ReadParameters( data, value, true );
-			else if ( key.SequenceEqual( "VectorParameterValues"u8 ) ) ReadParameters( data, value, false );
+			else if ( key.SequenceEqual( "TextureParameterValues"u8 ) ) ReadParameters( host, package, data, value, true );
+			else if ( key.SequenceEqual( "VectorParameterValues"u8 ) ) ReadParameters( host, package, data, value, false );
 			else if ( key.SequenceEqual( "ReferencedTextures"u8 ) && data.References.Count == 0 && !data.Textures.ContainsKey( "Diffuse" ) )
 			{
 				int count = value.Int();
 				for ( int i = 0; i < count; i++ )
 				{
 					int texture = value.Int();
-					if ( texture != 0 ) data.References.Add( (package.ObjectName( texture ), Host.TexturePath( package, texture )) );
+					if ( texture != 0 ) data.References.Add( (package.ObjectName( texture ), host.TexturePath( package, texture )) );
 				}
 			}
 		}
-		return parent == 0 ? null : Host.GetByPath( Host.MaterialPath( package, parent ) ) as MaterialLoader;
+		return parent;
 	}
 
-	void ReadParameters( MaterialData data, Reader values, bool texture )
+	static void ReadParameters( GameMount host, Package package, MaterialData data, Reader values, bool texture )
 	{
 		int count = values.Int();
 		for ( int i = 0; i < count; i++ )
@@ -51,7 +56,7 @@ internal sealed class MaterialLoader( Package package, int id ) : ResourceLoader
 			if ( texture )
 			{
 				int index = parameter.Int();
-				if ( index != 0 && !data.Textures.ContainsKey( name ) ) data.Textures.Add( name, Host.TexturePath( package, index ) );
+				if ( index != 0 && !data.Textures.ContainsKey( name ) ) data.Textures.Add( name, host.TexturePath( package, index ) );
 			}
 			else data.Vectors.TryAdd( name, new Vector3( parameter.Float(), parameter.Float(), parameter.Float() ) );
 		}

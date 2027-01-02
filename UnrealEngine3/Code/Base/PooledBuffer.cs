@@ -20,6 +20,23 @@ internal sealed class PooledBuffer<T> : IDisposable where T : unmanaged
 		return buffer;
 	}
 
+	public Span<T> Append( int count )
+	{
+		int offset = length;
+		length = checked(length + count);
+		if ( buffer == null || length > buffer.Length )
+		{
+			var next = ArrayPool<T>.Shared.Rent( length );
+			if ( buffer != null )
+			{
+				buffer.AsSpan( 0, offset ).CopyTo( next );
+				ArrayPool<T>.Shared.Return( buffer );
+			}
+			buffer = next;
+		}
+		return buffer.AsSpan( offset, count );
+	}
+
 	public void Dispose()
 	{
 		if ( buffer is null ) return;

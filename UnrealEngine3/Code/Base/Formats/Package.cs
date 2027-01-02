@@ -3,7 +3,7 @@ using System.Text;
 
 namespace UnrealEngine3;
 
-/// <summary>Little-endian UE3 packages with an uncompressed object directory and inline exports.</summary>
+/// <summary>UE3 object directory. Offsets are relative to the logical, uncompressed package.</summary>
 internal sealed class Package
 {
 	readonly BaseFileSystem files;
@@ -17,13 +17,14 @@ internal sealed class Package
 
 	readonly record struct Entry( int Outer, int Name, int Number, int Class, int Offset, int Size );
 
-	public Package( BaseFileSystem files, string path, int version )
+	public Package( BaseFileSystem files, string path, int version, Stream input = null )
 	{
 		this.files = files;
 		this.path = path;
 		Name = Path.GetFileNameWithoutExtension( path );
 
-		using var stream = files.OpenRead( path );
+		using var owned = input == null ? files.OpenRead( path ) : null;
+		var stream = input ?? owned;
 		Span<byte> header = stackalloc byte[128];
 		stream.ReadExactly( header );
 		var r = new Reader( header );
@@ -83,6 +84,8 @@ internal sealed class Package
 	}
 
 	public int Count => exports.Length;
+	public int Offset( int id ) => Object( id ).Offset;
+	public int Outer( int id ) => Object( id ).Outer;
 	ref readonly Entry Object( int id ) => ref id > 0 ? ref exports[id - 1] : ref imports[-id - 1];
 
 	public ReadOnlySpan<byte> Class( int id )
@@ -110,13 +113,13 @@ internal sealed class Package
 	public bool IsThumbnail( int id ) => AnsiName( Object( id ).Name ).SequenceEqual( "ThumbnailTexture"u8 );
 	public string ObjectName( int id ) => Text( Object( id ).Name, Object( id ).Number );
 
-	public string ObjectPath( int id )
+	public string ObjectPath( int id, bool includePackage = true )
 	{
 		var result = ObjectName( id );
 		for ( int depth = 0; ; depth++ )
 		{
 			int outer = Object( id ).Outer;
-			if ( outer == 0 ) return id < 0 ? result : $"{Name}/{result}";
+			if ( outer == 0 ) return id < 0 || !includePackage ? result : $"{Name}/{result}";
 			if ( depth > 32 ) throw new InvalidDataException( "Invalid object hierarchy" );
 			result = $"{ObjectName( outer )}/{result}";
 			id = outer;
