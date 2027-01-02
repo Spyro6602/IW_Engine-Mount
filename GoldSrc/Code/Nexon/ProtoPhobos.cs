@@ -15,11 +15,11 @@ public sealed class ProtoPhobos : StudioMonster, Component.ICollisionListener
 	GameObject _enemy;
 	bool _fadingIn;
 
-	internal override string SpawnAction => "zbs_scene_appear";
+	internal override string SpawnAction => Data.BehaviorTree != null ? "zbs_scene_appear" : null;
 	internal override string[] ExtraActions => [.. Attacks, SpawnAction];
 	// The Studio boss takes damage without requesting a hit animation.
 	internal override StudioSequence SelectFlinch( IDamageable.DamageEvent damage ) => null;
-	internal override StudioSequence ChooseDeathSequence( ITagSet groups, Vector3 direction ) => Find( "head" );
+	internal override StudioSequence ChooseDeathSequence( ITagSet groups, Vector3 direction ) => Find( "head" ) ?? Find( "death" ) ?? base.ChooseDeathSequence( groups, direction );
 	internal override void IdleMovement() => Movement?.Stop();
 
 	protected override void OnUpdate()
@@ -38,6 +38,7 @@ public sealed class ProtoPhobos : StudioMonster, Component.ICollisionListener
 
 	internal override GameObject FindVisibleEnemy()
 	{
+		if ( Sandbox.Npcs.NpcConVars.NoTarget ) return _enemy = null;
 		if ( IsLiveTarget( _enemy ) ) return _enemy;
 		// Studio bosses acquire the nearest living player within the block's search radius.
 		var nearest = 25 * Meter;
@@ -87,6 +88,7 @@ public sealed class ProtoPhobos : StudioMonster, Component.ICollisionListener
 
 	internal override void Strike()
 	{
+		if ( Sandbox.Npcs.NpcConVars.NoTarget ) return;
 		if ( Action == Dash )
 		{
 			if ( !IsLiveTarget( _enemy ) ) return;
@@ -99,6 +101,7 @@ public sealed class ProtoPhobos : StudioMonster, Component.ICollisionListener
 
 		var swing = Action == Swing;
 		var radius = (swing ? 6 : 7) * Meter;
+		if ( !swing ) ShowImpact( WorldPosition + Vector3.Up * 12, radius, Impact.Wave );
 		var bottom = WorldPosition.z + 0.5f * Meter;
 		foreach ( var player in Scene.GetAllComponents<PlayerController>() )
 		{
@@ -108,6 +111,8 @@ public sealed class ProtoPhobos : StudioMonster, Component.ICollisionListener
 			if ( bounds.ClosestPoint( AttackOrigin ).DistanceSquared( AttackOrigin ) > radius * radius ) continue;
 			var direction = (player.WorldPosition - AttackOrigin).WithZ( 0 ).Normal;
 			if ( swing && WorldRotation.Forward.Dot( direction ) < 0.5f ) continue;
+			if ( !base.CanHit( player.GameObject, PlayerCenter( player ) ) ) continue;
+			if ( !swing ) Disarm( player );
 			Hurt( player, swing ? 10 : 25 );
 		}
 	}
@@ -125,7 +130,7 @@ public sealed class ProtoPhobos : StudioMonster, Component.ICollisionListener
 
 	void DashTouch( Collision collision )
 	{
-		if ( !Networking.IsHost || Health <= 0 || Action != Dash || _dashSerial != ActionSerial || ActionTime >= 1.5f ) return;
+		if ( !Networking.IsHost || Sandbox.Npcs.NpcConVars.NoTarget || Health <= 0 || Action != Dash || _dashSerial != ActionSerial || ActionTime >= 1.5f ) return;
 		var player = collision.Other.GameObject?.GetComponentInParent<PlayerController>();
 		if ( !player.IsValid() || !IsLiveTarget( player.GameObject ) || !_dashHits.Add( player ) ) return;
 		var away = (player.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
