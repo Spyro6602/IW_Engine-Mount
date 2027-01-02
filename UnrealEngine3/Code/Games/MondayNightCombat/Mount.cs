@@ -13,7 +13,9 @@ public sealed class Mount : GameMount
 	protected override bool IncludePackage( string name )
 	{
 		if ( name.Contains( "Effects", StringComparison.OrdinalIgnoreCase ) ) return false;
-		return name.StartsWith( "HW", StringComparison.Ordinal ) || name.StartsWith( "HFodder", StringComparison.Ordinal )
+		return name is "HAssaultAnim" or "HHeavyAnim" or "HSniperAnim" or "HSpecOpsAnim" or "HSpecOpsAnimRM"
+			or "HSupportAnim" or "HTankAnim" or "HPitGirlAnim" or "HMascotAnim" or "HDLC1levelAnim" or "HAnimMenu" or "HAnimTutorial"
+			|| name.StartsWith( "HW", StringComparison.Ordinal ) || name.StartsWith( "HFodder", StringComparison.Ordinal )
 			|| name.StartsWith( "HDeco", StringComparison.Ordinal ) || name.EndsWith( "Class", StringComparison.Ordinal )
 			|| name is "Haddons" or "Haddons_Textures" or "HBuildcover" or "HChar_All" or "HConstruction" or "HDLC1" or "HDLC2"
 			or "HD1_Deco_Signs" or "HExplosive" or "HFireBase" or "HGearCrimson" or "HGearRetro" or "HGrenade"
@@ -45,6 +47,17 @@ public sealed class Mount : GameMount
 				or "TestJetFlameCylinder" or "HeadShotTarget")
 		};
 	}
+
+	// The aim-offset sets omit their preview mesh. The old heavy bot set points at Assault.
+	internal override string AnimationModel( string package, string set, string preview ) => set switch
+	{
+		"as_heavy_aimoffsets" => "HHeavyClass.SK_Heavy",
+		"as_specops_aimoffsets" => "HSpecOpsClass.sk_assassin",
+		"as_sniper_aimoffsets" => "HSniperClass.sk_sniperTEST",
+		"as_tank_aimoffsets" => "HTankClass.sk_tank",
+		"as_fodderhvy2" => null,
+		_ => preview
+	};
 
 	// The original packages reference two materials added by later patches.
 	// Use their matching base skins when loading the original mesh exports.

@@ -10,11 +10,8 @@ internal struct Bone
 
 internal sealed partial class ModelLoader
 {
-	void ReadSkeletal( ModelBuilder builder, ref Reader r )
+	static Bone[] ReadBones( ref Reader r, float scale )
 	{
-		float scale = Host.Scale;
-		var materials = new int[r.Int()];
-		for ( int i = 0; i < materials.Length; i++ ) materials[i] = r.Int();
 		r.Skip( 24 ); // Origin and rotation origin
 		var bones = new Bone[r.Int()];
 		for ( int i = 0; i < bones.Length; i++ )
@@ -30,6 +27,15 @@ internal sealed partial class ModelLoader
 			bone.Bind = i == 0 ? local : bones[bone.Parent].Bind.ToWorld( local );
 		}
 
+		return bones;
+	}
+
+	void ReadSkeletal( ModelBuilder builder, ref Reader r )
+	{
+		float scale = Host.Scale;
+		var materials = new int[r.Int()];
+		for ( int i = 0; i < materials.Length; i++ ) materials[i] = r.Int();
+		var bones = ReadBones( ref r, scale );
 		r.Skip( 4 );
 		if ( r.Int() < 1 ) throw new InvalidDataException( "Missing skeletal mesh LOD" );
 		var sections = new Section[r.Int()];

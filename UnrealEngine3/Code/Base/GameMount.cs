@@ -21,6 +21,7 @@ public abstract class GameMount : BaseGameMount
 
 	protected override Task Mount( MountContext context )
 	{
+		var sets = new List<(Package Package, int Id)>();
 		foreach ( var file in files.FindFile( Directory, "*.upk" ) )
 		{
 			if ( !IncludePackage( System.IO.Path.GetFileNameWithoutExtension( file ) ) ) continue;
@@ -28,7 +29,7 @@ public abstract class GameMount : BaseGameMount
 			{
 				var package = new Package( files, $"{Directory}/{file}", PackageVersion );
 				packages[package.Name] = package;
-				Register( context, package );
+				Register( context, package, sets );
 			}
 			catch ( InvalidDataException e )
 			{
@@ -36,6 +37,8 @@ public abstract class GameMount : BaseGameMount
 			}
 		}
 
+		// Preview meshes can live in other packages. Resolve sets once all models exist.
+		AnimationSet.Register( this, context, sets );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
@@ -45,7 +48,7 @@ public abstract class GameMount : BaseGameMount
 		packages.Clear();
 	}
 
-	void Register( MountContext context, Package package )
+	void Register( MountContext context, Package package, List<(Package Package, int Id)> sets )
 	{
 		for ( int id = 1; id <= package.Count; id++ )
 		{
@@ -55,6 +58,10 @@ public abstract class GameMount : BaseGameMount
 			{
 				if ( IncludeModel( package.Name, package.ObjectName( id ), skeletal ) )
 					context.Add( ResourceType.Model, $"models/{package.ObjectPath( id )}", new ModelLoader( package, id, skeletal ) );
+			}
+			else if ( type.SequenceEqual( "AnimSet"u8 ) )
+			{
+				sets.Add( (package, id) );
 			}
 			else if ( type.SequenceEqual( "MaterialInstanceConstant"u8 ) || type.SequenceEqual( "Material"u8 ) )
 			{
@@ -68,6 +75,7 @@ public abstract class GameMount : BaseGameMount
 	}
 
 	internal Package FindPackage( string name ) => packages.GetValueOrDefault( name );
+	internal virtual string AnimationModel( string package, string set, string preview ) => preview;
 	internal virtual string ResolveMaterial( string path ) => path;
 	internal string MaterialPath( Package package, int id ) => $"mount://{Ident}/materials/{ResolveMaterial( package.ObjectPath( id ) )}.vmat";
 	internal string TexturePath( Package package, int id ) => $"mount://{Ident}/textures/{package.ObjectPath( id )}.vtex";
